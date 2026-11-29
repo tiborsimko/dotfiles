@@ -127,7 +127,7 @@ def title_context(item, name):
     return shorten(title)
 
 
-def build_rows(state, picker_id, leaders):
+def build_rows(state, picker_id, leaders, names):
     origin = next(
         (
             group["windows"]
@@ -141,8 +141,13 @@ def build_rows(state, picker_id, leaders):
     )
     if origin is None:
         raise ValueError("cannot find the originating pane group")
+    # Esc returns to the window below the picker; pickers are never rows.
+    position = origin.index(picker_id)
+    below = origin[position - 1] if position else None
     rows = []
     for os_window in state:
+        window_name = clean(names.get(str(os_window["id"])))
+        badge = f"[{window_name}] " if window_name else ""
         for tab in os_window["tabs"]:
             panes = [
                 pane(window, leaders)
@@ -153,8 +158,6 @@ def build_rows(state, picker_id, leaders):
             tab_name = clean(tab.get("title")) if tab.get("title_overridden") else ""
             for item in panes:
                 window = item["window"]
-                if window["id"] in origin:
-                    continue
                 directory = clean(leaf(item["cwd"]))
                 name = tab_name or directory
                 if tab_name and mixed_directories and directory != tab_name:
@@ -164,12 +167,13 @@ def build_rows(state, picker_id, leaders):
                 rows.append(
                     {
                         "id": window["id"],
-                        "label": label,
+                        "label": badge + label,
                         "context": title_context(item, name),
                         "idle": item["idle"],
                         "last_command": clean(window.get("last_reported_cmdline")),
                         "attention": window.get("needs_attention", False),
                         "recency": window.get("last_focused_at") or 0,
+                        "current": window["id"] == below,
                     }
                 )
     collisions = Counter((row["label"], row["context"]) for row in rows)
@@ -180,7 +184,9 @@ def build_rows(state, picker_id, leaders):
             and row["last_command"]
         ):
             row["context"] = shorten("last: " + row["last_command"])
-    return sorted(rows, key=lambda row: row["recency"], reverse=True)
+    return sorted(
+        rows, key=lambda row: (not row["current"], row["recency"]), reverse=True
+    )
 
 
 def render_rows(rows):
@@ -190,7 +196,8 @@ def render_rows(rows):
         if row["context"]:
             label += " " * (label_width - wcswidth(row["label"]) + 2)
             label += "\x1b[2m" + row["context"] + "\x1b[0m"
-        yield label + "\t" + str(row["id"])
+        marker, target = ("(current)", "stay") if row["current"] else ("", row["id"])
+        yield f"{label}\t{marker}\t{target}"
 
 
 def main():
@@ -203,7 +210,7 @@ def main():
         for pid, pgid in [parts]
         if pid.isdigit() and pid == pgid
     }
-    rows = build_rows(state, int(sys.argv[2]), leaders)
+    rows = build_rows(state, int(sys.argv[2]), leaders, json.loads(sys.argv[3]))
     for line in render_rows(rows):
         print(line)
 

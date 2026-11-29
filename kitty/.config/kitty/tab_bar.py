@@ -1,5 +1,9 @@
 """Render compact tab labels with OS focus, attention and zoom indicators.
 
+The OS window's name and other OS windows with alerts follow the focus
+indicator in brackets; attention-watcher.py redraws every tab bar when alerts
+change.
+
 Process labels and focus history require undocumented Kitty internals.
 If those change after an upgrade, draw_tab falls back to the standard renderer.
 """
@@ -24,18 +28,25 @@ from kitty.tab_bar import (
 )
 
 try:
-    from kitty.fast_data_types import current_focused_os_window_id, get_boss
+    from kitty.fast_data_types import (
+        current_focused_os_window_id,
+        get_boss,
+        get_os_window_title,
+    )
 except ImportError:  # Keep the standard tab bar usable after a Kitty API change.
     current_focused_os_window_id = None
     get_boss = None
+    get_os_window_title = None
 
 # The following space lets Kitty render the larger glyph across two cells.
 FOCUS_CIRCLE = "⬤ "
+# Shorten each OS window name in the bracketed block to this many cells.
+NAME_WIDTH = 14
 
 
-def foreground_process_group_leader(tab):
-    """Return the active pane's foreground process-group leader, if present."""
-    window = tab.active_window
+def foreground_process_group_leader(tab, window=None):
+    """Return a pane's foreground process-group leader, the active pane's by default."""
+    window = window or tab.active_window
     processes = window.child.foreground_processes if window is not None else ()
     for process in processes:
         pid = process["pid"]
@@ -78,7 +89,7 @@ def directory_leaf(cwd: str) -> str:
     return (os.path.basename(cwd.rstrip("/")) or "/") if cwd else ""
 
 
-def compact_tab_title(tab_id: int) -> tuple[str, str]:
+def compact_tab_title(tab_id: int, window=None) -> tuple[str, str]:
     """Return a label and a separate program suffix for automatic titles."""
     if get_boss is None:
         raise RuntimeError("Kitty internals are unavailable")
@@ -88,7 +99,7 @@ def compact_tab_title(tab_id: int) -> tuple[str, str]:
     if tab.name:
         return tab.name, ""
 
-    process = foreground_process_group_leader(tab)
+    process = foreground_process_group_leader(tab, window)
     if process is None:
         return "", ""
     command, idle = process_identity(process["cmdline"] or ())
@@ -96,10 +107,10 @@ def compact_tab_title(tab_id: int) -> tuple[str, str]:
     return directory, f"@{command}" if command and not idle else ""
 
 
-def title_parts(data: dict[str, object]) -> tuple[str, str]:
+def title_parts(data: dict[str, object], window=None) -> tuple[str, str]:
     """Resolve a label without interpreting @ in fixed or fallback titles."""
     try:
-        label, suffix = compact_tab_title(int(data["tab_id"]))
+        label, suffix = compact_tab_title(int(data["tab_id"]), window)
         if label or suffix:
             return label, suffix
     except Exception:  # noqa: BLE001 - preserve the original title on API changes.
@@ -138,6 +149,50 @@ def window_has_focus(os_window_id: int) -> bool:
     return current_focused_os_window_id() == os_window_id
 
 
+def window_name(os_window_id: int) -> str:
+    """Return the OS window's explicit name, empty while its title is automatic."""
+    if get_os_window_title is None:
+        raise RuntimeError("Kitty window titles are unavailable")
+    return get_os_window_title(os_window_id, True) or ""
+
+
+def window_label(os_window_id: int, window=None) -> tuple[str, str]:
+    """Return the OS window's name, else its active tab's label and suffix.
+
+    Cmd-P uses the same label through window-names.py, describing the pane it
+    returns to, and that pane's tab, rather than the picker covering it.
+    """
+    if name := window_name(os_window_id):
+        return name, ""
+    if window is not None:
+        tab = window.tabref()
+    else:
+        if get_boss is None:
+            raise RuntimeError("Kitty internals are unavailable")
+        tab_manager = get_boss().os_window_map.get(os_window_id)
+        tab = tab_manager.active_tab if tab_manager is not None else None
+    if tab is None:
+        return "", ""
+    return title_parts({"title": tab.effective_title, "tab_id": tab.id}, window)
+
+
+def remote_alerts(os_window_id: int) -> tuple[str, ...]:
+    """Label each other OS window holding a pane that needs attention, once.
+
+    List them in creation order. Cmd-I then shows which of their tabs rang.
+    """
+    if get_boss is None:
+        raise RuntimeError("Kitty internals are unavailable")
+    alerts = []
+    for window_id, tab_manager in get_boss().os_window_map.items():
+        if window_id != os_window_id and any(
+            pane.needs_attention for tab in tab_manager for pane in tab
+        ):
+            label, suffix = window_label(window_id)
+            alerts.append(shorten_title(label, NAME_WIDTH, suffix) + "!")
+    return tuple(alerts)
+
+
 def last_focused_tab_id(tab: TabBarData) -> int | None:
     """Return the previously used tab in this OS window."""
     if get_boss is None:
@@ -169,6 +224,9 @@ def draw_tab(
     # Kitty upgrade this avoids leaving half a custom prefix on screen.
     try:
         keyboard_mode = current_keyboard_mode_name() if index == 1 else ""
+        name = window_name(tab.os_window_id) if index == 1 else ""
+        name = shorten_title(name, NAME_WIDTH)
+        alerts = remote_alerts(tab.os_window_id) if index == 1 else ()
         focused = window_has_focus(tab.os_window_id)
         options = get_options()
         # Use macOS-like colours when focused and the theme's grey otherwise.
@@ -182,6 +240,11 @@ def draw_tab(
             as_rgb(draw_data.tab_bg(tab)),
         )
         alert_background = foreground
+        # Invert like an alerting inactive tab, whatever the OS focus.
+        remote_alert_colors = (
+            as_rgb(int(draw_data.inactive_bg)),
+            as_rgb(int(draw_data.inactive_fg)),
+        )
         mode_foreground = as_rgb(color_as_int(options.color9))
         if not focused:
             # Only the foreground changes, during existing redraws; no timer.
@@ -196,6 +259,10 @@ def draw_tab(
         prefix_width = (
             wcswidth(" " + FOCUS_CIRCLE * len(focus_colors)) if focus_colors else 0
         )
+        if name or alerts:
+            prefix_width += wcswidth(
+                "[" + " ".join(filter(None, (name, *alerts))) + "] "
+            )
         if keyboard_mode:
             prefix_width += wcswidth(f"{keyboard_mode.upper()}-MODE ")
         render_max_tab_length = max(1, max_tab_length - prefix_width)
@@ -259,6 +326,17 @@ def draw_tab(
             screen.cursor.fg = color
             screen.draw(FOCUS_CIRCLE)
         screen.cursor.fg = foreground
+        if name or alerts:
+            # Draw like master's session block: [name other! another!].
+            screen.draw("[" + name)
+            separator = " " if name else ""
+            for alert in alerts:
+                screen.draw(separator)
+                screen.cursor.fg, screen.cursor.bg = remote_alert_colors
+                screen.draw(alert)
+                screen.cursor.fg, screen.cursor.bg = foreground, background
+                separator = " "
+            screen.draw("] ")
         if keyboard_mode:
             screen.cursor.fg = mode_foreground
             screen.draw(f"{keyboard_mode.upper()}-MODE ")
