@@ -8,6 +8,8 @@
 - `goto OS_WINDOW_ID`: focus the pane to return to in that OS window, chosen
   only now, and print whether the window still exists.
 - `find NAME`: the ID of the OS window of that name, if any.
+- `recent`: the OS windows' platform IDs, which equal AeroSpace's window IDs,
+  most recently focused first, so that Hyper-T can return to the last one.
 - `new`: as Cmd-N runs it, open an OS window in the home directory named
   scratch1, scratch2 and so on.
 
@@ -30,6 +32,7 @@ from kitty.fast_data_types import (
     wcswidth,
 )
 from kitty.launch import launch, parse_launch_args
+from kitty.utils import platform_window_id
 
 
 def main(args):
@@ -153,6 +156,14 @@ def handle_result(args, answer, target_window_id, boss):
         return "\n".join(picker_rows(boss, int(args[2])))
     if len(args) > 2 and args[1] == "goto":
         return goto_window(boss, int(args[2]))
+    if len(args) > 1 and args[1] == "recent":
+        counters = os_window_focus_counters()
+        recent = sorted(
+            boss.os_window_map, key=lambda i: counters.get(i, 0), reverse=True
+        )
+        return " ".join(
+            str(p) for i in recent if (p := platform_window_id(i)) is not None
+        )
     if len(args) > 2 and args[1] == "find":
         return find_window(boss, args[2])
     if len(args) > 1 and args[1] == "new":
