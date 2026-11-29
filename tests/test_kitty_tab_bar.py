@@ -274,6 +274,7 @@ def test_window_focus():
                     # Use Kitty's focus callback, rendering synchronously when
                     # it requests a redraw. No terminal output drives updates.
                     manager.active_window = None
+                    manager.tab_bar = Mock()
                     manager.mark_tab_bar_dirty = Mock(
                         side_effect=lambda bar=bar, data=data: bar.update([data])
                     )
