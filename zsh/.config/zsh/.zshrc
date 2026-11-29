@@ -273,10 +273,12 @@ zle -N _expand_abbrev_tab
 zle -N _expand_abbrev_accept
 bindkey -M viins ' '    _expand_abbrev_space
 bindkey -M viins '^M'   _expand_abbrev_accept
-bindkey -M viins '^J'   _expand_abbrev_accept
 bindkey -M viins '^[^M' _expand_abbrev_accept
 bindkey -M vicmd '^M'   _expand_abbrev_accept
-bindkey -M vicmd '^J'   _expand_abbrev_accept
+
+# Ignore Ctrl-J at the prompt; keep it available to terminal applications.
+bindkey -r -M viins '^J'
+bindkey -r -M vicmd '^J'
 
 # Kubectl completion - lazy loaded
 __kubectl_lazy_load() {
