@@ -66,6 +66,11 @@ keybind = super+w=close_surface
 keybind = super+q=quit
 keybind = super+shift+,=reload_config
 
+# Search open panes by tab name or directory with Cmd-P or Cmd-G.
+command-palette-entry = clear
+keybind = super+p=toggle_command_palette
+keybind = super+g=toggle_command_palette
+
 # Tab selection.
 keybind = super+1=goto_tab:1
 keybind = super+2=goto_tab:2
@@ -136,8 +141,6 @@ keybind = super+end=scroll_to_bottom
 keybind = super+page_up=scroll_page_up
 keybind = super+page_down=scroll_page_down
 keybind = super+f=start_search
-keybind = super+g=navigate_search:next
-keybind = super+shift+g=navigate_search:previous
 keybind = super+shift+f=end_search
 
 # Jump between shell prompts with Cmd-Shift-Up/Down.

@@ -1,8 +1,8 @@
 #!/bin/bash
 #
 # Focus the default terminal, wait until it is frontmost, then synthesize Cmd-P
-# so Kitty's picker fires. Karabiner excludes Kitty and Ghostty from this route;
-# Ghostty currently has no Cmd-P binding in these dotfiles.
+# so Kitty's picker fires. Karabiner excludes Kitty and Ghostty from this route,
+# so Ghostty's own Cmd-P opens its command palette.
 #
 # Usage: bounce-cmd-p.sh
 
