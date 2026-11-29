@@ -6,7 +6,7 @@ Personal configuration for my development environment, managed with
 [GNU Stow](https://www.gnu.org/software/stow/).
 
 - **Editor:** Neovim
-- **Multiplexer:** Kitty sessions (local); Tmux (remote)
+- **Multiplexer:** Kitty windows, tabs and splits (local); Tmux (remote)
 - **Prompt:** Starship
 - **Runtime manager:** Mise
 - **Shell:** Zsh

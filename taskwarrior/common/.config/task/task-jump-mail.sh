@@ -1,9 +1,9 @@
 #!/bin/sh
 #
 # Jump to the email referenced by the given Taskwarrior task (looked up via the
-# `mid` UDA). Requires Kitty's 'mail' session with a window tagged
-# role=neomutt. The `,j` macro sources the Notmuch virtual-folder query prepared
-# in ~/.cache/neomutt-jump.rc; Kitty then switches to that window and session.
+# `mid` UDA). Finds a running NeoMutt in the same Kitty instance. The `,j` macro
+# sources the Notmuch virtual-folder query prepared in ~/.cache/neomutt-jump.rc;
+# Kitty then focuses that pane and its tab/OS window.
 set -eu
 
 if [ $# -ne 1 ]; then
@@ -23,11 +23,17 @@ if ! command -v kitten >/dev/null 2>&1 || [ -z "${KITTY_LISTEN_ON:-}" ]; then
   exit 1
 fi
 
-kitty_match='session:^mail$ and var:role=neomutt'
-if ! kitten @ get-text --match "$kitty_match" --extent screen >/dev/null 2>&1; then
-  echo "task-jump-mail.sh: no Kitty 'mail' session with a role=neomutt window — start it first" >&2
+kitty_config=${KITTY_CONFIG_DIRECTORY:-$HOME/.config/kitty}
+if ! mail_windows=$("$kitty_config/neomutt-windows.sh"); then
+  echo "task-jump-mail.sh: cannot query NeoMutt panes in this Kitty instance" >&2
   exit 1
 fi
+mail_window=$(printf '%s\n' "$mail_windows" | head -n 1)
+if [ -z "$mail_window" ]; then
+  echo "task-jump-mail.sh: no available NeoMutt pane — return from its editor or start NeoMutt in this Kitty instance" >&2
+  exit 1
+fi
+kitty_match="id:$mail_window"
 
 # Refresh Notmuch so folder moves since the last mbsync are picked up.
 notmuch new --quiet >/dev/null 2>&1 || true

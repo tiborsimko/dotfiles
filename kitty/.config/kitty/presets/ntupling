@@ -1,0 +1,7 @@
+# Three equal columns: two cernopendata shells, then frontend/backend/devops.
+# splits:proportional=true keeps the columns and the three stacked panes equal.
+pane ~/Code/gitlab.cern.ch/cernopendata
+split vsplit ~/Code/gitlab.cern.ch/cernopendata
+split vsplit ~/Code/gitlab.cern.ch/cernopendata/lhcb-ntupling-service-frontend
+split hsplit ~/Code/gitlab.cern.ch/cernopendata/lhcb-ntupling-service-backend
+split hsplit ~/Code/gitlab.cern.ch/cernopendata/lhcb-ntupling-service-devops

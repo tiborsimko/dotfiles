@@ -1,0 +1,2 @@
+pane ~/Code/github.com/reanahub/docs.reana.io
+split hsplit ~/Code/github.com/reanahub/docs.reana.io "workon docs.reana.io && mkdocs serve" 15

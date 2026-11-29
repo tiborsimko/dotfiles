@@ -1,0 +1,2 @@
+title=journal
+pane ~/private/journal "nvim \"+autocmd User VeryLazy ++once lua vim.schedule(function() vim.api.nvim_input(' jj') end)\""

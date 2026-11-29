@@ -1,0 +1,2 @@
+pane ~/Code/github.com/reanahub/blog.reana.io
+split hsplit ~/Code/github.com/reanahub/blog.reana.io "hugo server -DF" 15

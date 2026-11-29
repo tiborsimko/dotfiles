@@ -1,0 +1,3 @@
+title=mail
+pane ~ neomutt
+split hsplit ~ "mail-sync --loop 300 --scope inbox --scope archive" 15

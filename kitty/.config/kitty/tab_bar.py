@@ -1,10 +1,11 @@
-"""Render a Tmux-like tab bar with OS focus and a session name at the left edge.
+"""Render compact tab labels with OS focus, attention and zoom indicators.
 
-Cross-session alerts and focus history require undocumented Kitty internals.
+Process labels and focus history require undocumented Kitty internals.
 If those change after an upgrade, draw_tab falls back to the standard renderer.
 """
 
 import os
+import re
 from contextlib import suppress
 
 from kitty.fast_data_types import (
@@ -47,17 +48,28 @@ def foreground_process_group_leader(tab):
 def process_identity(command_line) -> tuple[str, bool]:
     """Return a program name and whether argv describes a plain shell.
 
-    Keep shell-script naming in step with session-picker.sh. Classify before
+    Keep interpreter naming in step with window-picker.py. Classify before
     renaming: a script named zsh is running, as is a shell executing -c.
     """
     if not command_line:
         return "", False
     command = os.path.basename(command_line[0]).lstrip("-")
-    if command not in {"zsh", "bash", "sh", "dash", "fish"}:
+    python = re.fullmatch(r"python[0-9.]*", command) is not None
+    shell = command in {"zsh", "bash", "sh", "dash", "fish"}
+    if not shell and not python:
         return command, False
     arguments = command_line[1:]
     if arguments and arguments[0] and not arguments[0].startswith("-"):
         return os.path.basename(arguments[0]), False
+    if python:
+        if (
+            len(arguments) > 1
+            and arguments[0] == "-m"
+            and arguments[1]
+            and not arguments[1].startswith("-")
+        ):
+            return arguments[1], False
+        return "python", False
     return command, all(arg in {"--login", "-l", "-i"} for arg in arguments)
 
 
@@ -66,112 +78,45 @@ def directory_leaf(cwd: str) -> str:
     return (os.path.basename(cwd.rstrip("/")) or "/") if cwd else ""
 
 
-def format_tab_title(directory, command, idle, sibling_directories):
-    """Keep activity visible, adding a directory when the session needs it."""
-    if idle:
-        return directory
-    if not command:
-        return ""
-    if not directory or all(other == directory for other in sibling_directories):
-        return f"@{command}"
-    return f"@{command}/{directory}"
-
-
-def compact_tab_title(tab_id: int) -> str:
-    """Describe the active pane in the context of tabs from the same session."""
+def compact_tab_title(tab_id: int) -> tuple[str, str]:
+    """Return a label and a separate program suffix for automatic titles."""
     if get_boss is None:
         raise RuntimeError("Kitty internals are unavailable")
     tab = get_boss().tab_for_id(tab_id)
     if tab is None:
-        return ""
+        return "", ""
     if tab.name:
-        return tab.name
+        return tab.name, ""
 
     process = foreground_process_group_leader(tab)
     if process is None:
-        return ""
+        return "", ""
     command, idle = process_identity(process["cmdline"] or ())
     directory = directory_leaf(process["cwd"] or "")
-    session = tab.created_in_session_name
-    tab_manager = get_boss().os_window_map[tab.os_window_id]
-    sibling_directories = []
-    for candidate in tab_manager:
-        # Unassigned tabs remain visible, but form their own comparison group.
-        if candidate.created_in_session_name == session:
-            sibling = foreground_process_group_leader(candidate)
-            sibling_directories.append(directory_leaf((sibling or {}).get("cwd") or ""))
-    return format_tab_title(directory, command, idle, sibling_directories)
+    return directory, f"@{command}" if command and not idle else ""
 
 
-def draw_title(data: dict[str, object]) -> str:
-    """Resolve a compact label, falling back to Kitty's title on API changes."""
-    fallback = str(data["title"])
+def title_parts(data: dict[str, object]) -> tuple[str, str]:
+    """Resolve a label without interpreting @ in fixed or fallback titles."""
     try:
-        return compact_tab_title(int(data["tab_id"])) or fallback
+        label, suffix = compact_tab_title(int(data["tab_id"]))
+        if label or suffix:
+            return label, suffix
     except Exception:  # noqa: BLE001 - preserve the original title on API changes.
-        return fallback
+        pass
+    return str(data["title"]), ""
 
 
-def shorten_title(title: str, width: int) -> str:
-    """Shorten by terminal cells, preserving space for the index and markers."""
+def shorten_title(title: str, width: int, suffix: str = "") -> str:
+    """Shorten by terminal cells, reserving space for the program suffix."""
     if width <= 0:
         return ""
+    if suffix:
+        suffix = shorten_title(suffix, width)
+        return shorten_title(title, width - wcswidth(suffix)) + suffix
     if wcswidth(title) <= width:
         return title
     return title[: truncate_point_for_length(title, width - 1)] + "…"
-
-
-def alerting_session_names(tab: TabBarData) -> tuple[str, ...]:
-    """Return other sessions with an alert, in their tab creation order."""
-    if get_boss is None:
-        raise RuntimeError("Kitty internals are unavailable")
-    tab_manager = get_boss().os_window_map.get(tab.os_window_id)
-    if tab_manager is None:
-        return ()
-
-    session_order: list[str] = []
-    alerting_sessions: set[str] = set()
-    for candidate in tab_manager:
-        session_name = candidate.created_in_session_name
-        if session_name and session_name not in session_order:
-            session_order.append(session_name)
-        if session_name and any(window.needs_attention for window in candidate):
-            alerting_sessions.add(session_name)
-
-    return tuple(
-        session_name
-        for session_name in session_order
-        if session_name != tab.active_session_name and session_name in alerting_sessions
-    )
-
-
-def draw_session_status(
-    screen: Screen,
-    active_session: str,
-    alerting_sessions: tuple[str, ...],
-    keyboard_mode: str,
-    mode_foreground: int,
-    alert_background: int,
-) -> None:
-    """Draw the active session, keyboard mode, and reverse-colour alerts."""
-    screen.draw(f"[{active_session}")
-    foreground, background = screen.cursor.fg, screen.cursor.bg
-    for session_name in alerting_sessions:
-        screen.draw(" ")
-        screen.cursor.fg, screen.cursor.bg = background, alert_background
-        try:
-            screen.draw(f"{session_name}!")
-        finally:
-            screen.cursor.fg, screen.cursor.bg = foreground, background
-    screen.draw("]")
-    if keyboard_mode:
-        foreground = screen.cursor.fg
-        screen.cursor.fg = mode_foreground
-        try:
-            screen.draw(f" {keyboard_mode.upper()}-MODE")
-        finally:
-            screen.cursor.fg = foreground
-    screen.draw(" ")
 
 
 def current_keyboard_mode_name() -> str:
@@ -194,7 +139,7 @@ def window_has_focus(os_window_id: int) -> bool:
 
 
 def last_focused_tab_id(tab: TabBarData) -> int | None:
-    """Return the previous tab in the active session, ignoring other sessions."""
+    """Return the previously used tab in this OS window."""
     if get_boss is None:
         raise RuntimeError("Kitty internals are unavailable")
     tab_manager = get_boss().os_window_map.get(tab.os_window_id)
@@ -202,14 +147,9 @@ def last_focused_tab_id(tab: TabBarData) -> int | None:
         return None
 
     active_tab = tab_manager.active_tab
-    session_name = active_tab.created_in_session_name
     for tab_id in reversed(tab_manager.active_tab_history):
         candidate = tab_manager.tab_for_id(tab_id)
-        if (
-            candidate is not None
-            and candidate is not active_tab
-            and candidate.created_in_session_name == session_name
-        ):
+        if candidate is not None and candidate is not active_tab:
             return candidate.id
     return None
 
@@ -224,12 +164,10 @@ def draw_tab(
     is_last: bool,
     extra_data: ExtraData,
 ) -> int:
-    """Draw the session once, followed by compact Tmux-style tab labels."""
+    """Draw OS focus and keyboard mode, followed by compact tab labels."""
     # Gather all internal state before drawing anything. On an incompatible
     # Kitty upgrade this avoids leaving half a custom prefix on screen.
     try:
-        active_session_name = tab.active_session_name
-        alerting_sessions = alerting_session_names(tab) if index == 1 else ()
         keyboard_mode = current_keyboard_mode_name() if index == 1 else ""
         focused = window_has_focus(tab.os_window_id)
         options = get_options()
@@ -254,16 +192,12 @@ def draw_tab(
         zoom_marker = (
             "Z" if tab.layout_name == "stack" and tab.num_window_groups > 1 else ""
         )
-        label = draw_title({"title": tab.title, "tab_id": tab.tab_id})
-        show_session = index == 1 and bool(active_session_name)
+        label, suffix = title_parts({"title": tab.title, "tab_id": tab.tab_id})
         prefix_width = (
             wcswidth(" " + FOCUS_CIRCLE * len(focus_colors)) if focus_colors else 0
         )
-        if show_session:
-            prefix_width += wcswidth(f"[{active_session_name}] ")
-            prefix_width += sum(wcswidth(f" {name}!") for name in alerting_sessions)
-            if keyboard_mode:
-                prefix_width += wcswidth(f" {keyboard_mode.upper()}-MODE")
+        if keyboard_mode:
+            prefix_width += wcswidth(f"{keyboard_mode.upper()}-MODE ")
         render_max_tab_length = max(1, max_tab_length - prefix_width)
 
         if tab.is_active:
@@ -292,7 +226,7 @@ def draw_tab(
         label_width = max(0, title_width - wcswidth(f"{index}:{markers}"))
         # Resolve and shorten only the label; Kitty's whole-title truncation
         # would otherwise discard the trailing focus, attention and zoom markers.
-        render_tab = tab._replace(title=shorten_title(label, label_width))
+        render_tab = tab._replace(title=shorten_title(label, label_width, suffix))
         title_template = f"{{index}}:{{title}}{markers}"
         render_data = draw_data._replace(
             bell_on_tab="",
@@ -325,15 +259,10 @@ def draw_tab(
             screen.cursor.fg = color
             screen.draw(FOCUS_CIRCLE)
         screen.cursor.fg = foreground
-        if show_session:
-            draw_session_status(
-                screen,
-                active_session_name,
-                alerting_sessions,
-                keyboard_mode,
-                mode_foreground,
-                alert_background,
-            )
+        if keyboard_mode:
+            screen.cursor.fg = mode_foreground
+            screen.draw(f"{keyboard_mode.upper()}-MODE ")
+            screen.cursor.fg = foreground
         screen.cursor.bold, screen.cursor.italic = tab_font_style
         before = screen.cursor.x
     foreground, background = screen.cursor.fg, screen.cursor.bg

@@ -15,11 +15,17 @@ from kitty import tab_bar as native
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "dotfiles_tab_bar", ROOT / "kitty/.config/kitty/tab_bar.py"
-)
-labels = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(labels)
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+labels = load("dotfiles_tab_bar", "kitty/.config/kitty/tab_bar.py")
+picker = load("dotfiles_window_picker", "kitty/.config/kitty/window-picker.py")
 
 
 class Tab(SimpleNamespace):
@@ -32,12 +38,11 @@ class Manager(list):
         return next((tab for tab in self if tab.id == tab_id), None)
 
 
-def tab(tab_id, directory, argv, session="reana", name=""):
+def tab(tab_id, directory, argv, name=""):
     return Tab(
         id=tab_id,
         name=name,
         os_window_id=1,
-        created_in_session_name=session,
         active_window=SimpleNamespace(
             needs_attention=False,
             child=SimpleNamespace(
@@ -62,52 +67,50 @@ def boss_for(tabs):
 
 
 def test_names_and_labels():
+    # The picker keeps its own copy of process naming; both must agree.
     cases = json.loads((ROOT / "tests/kitty-process-cases.json").read_text())
     for case in cases:
-        assert labels.process_identity(case["argv"]) == (
-            case["name"],
-            case["idle"],
-        ), case
+        expected = (case["name"], case["idle"])
+        assert labels.process_identity(case["argv"]) == expected, case
+        argv, idle = picker.resolve_command(case["argv"])
+        assert (argv[0], idle) == expected, case
 
-    format_title = labels.format_tab_title
-    assert format_title("reana", "zsh", True, ["reana"]) == "reana"
-    assert format_title("journal", "nvim", False, ["journal"] * 2) == "@nvim"
-    assert (
-        format_title("reana-server", "nvim", False, ["reana", "reana-server"])
-        == "@nvim/reana-server"
-    )
-    assert (
-        format_title("reana-demo", "zsh", True, ["reana", "reana-demo"]) == "reana-demo"
-    )
-    assert (
-        format_title("my-reana-server", "nvim", False, ["reana"])
-        == "@nvim/my-reana-server"
-    )
-    siblings = ["reana-server", "server"]
-    for directory in siblings:
-        assert format_title(directory, "nvim", False, siblings) == f"@nvim/{directory}"
-        assert format_title(directory, "zsh", True, siblings) == directory
     assert labels.directory_leaf("/") == "/"
     assert labels.shorten_title("界界界", 4) == "界…"
+    assert labels.shorten_title("界界界", 9, "@nvim") == "界…@nvim"
+    assert labels.shorten_title("reana", 4, "@nvim") == "@nv…"
 
-    # Other sessions and unassigned tabs must not change a session's labels.
+    # Other tabs and OS windows must not change the directory prefix.
     tabs = [
         tab(1, "/projects/reana-server", ["nvim"]),
         tab(2, "/projects/reana-server", ["-zsh", "--login"]),
-        tab(3, "/other", ["nvim"], session="other"),
-        tab(4, "/unassigned", ["nvim"], session=""),
     ]
     boss = boss_for(tabs)
+    other = tab(3, "/other", ["nvim"])
+    other.os_window_id = 2
+    boss.os_window_map[2] = Manager([other])
     with patch.object(labels, "get_boss", return_value=boss):
-        assert labels.compact_tab_title(1) == "@nvim"
-        assert labels.compact_tab_title(2) == "reana-server"
-        assert labels.compact_tab_title(4) == "@nvim"
-        boss.os_window_map[1].append(tab(5, "/projects/reana", ["zsh"]))
-        assert labels.compact_tab_title(1) == "@nvim/reana-server"
+        assert labels.compact_tab_title(1) == ("reana-server", "@nvim")
+        assert labels.compact_tab_title(2) == ("reana-server", "")
+        boss.os_window_map[1].append(tab(4, "/projects/reana", ["zsh"]))
+        assert labels.compact_tab_title(1) == ("reana-server", "@nvim")
         tabs[0].name = "my explicit name"
-        assert labels.compact_tab_title(1) == "my explicit name"
+        assert labels.compact_tab_title(1) == ("my explicit name", "")
+        # Names distinguish tabs even when their directory is identical.
+        tabs[1].name = "writing"
+        assert labels.compact_tab_title(2) == ("writing", "")
+        tabs[0].active_window.child.foreground_processes[-1]["cmdline"] = ["zsh"]
+        assert labels.compact_tab_title(1) == ("my explicit name", "")
+        # Clearing the name restores automatic naming.
+        tabs[1].name = ""
+        assert labels.compact_tab_title(2) == ("reana-server", "")
+        # @ is ordinary text in fixed names, never a protected program suffix.
+        tabs[0].name = "user@host"
+        name, suffix = labels.title_parts({"tab_id": 1, "title": "fallback"})
+        assert labels.shorten_title(name, 7, suffix) == "user@h…"
     with patch.object(labels, "get_boss", None):
-        assert labels.draw_title({"tab_id": 1, "title": "fallback"}) == "fallback"
+        name, suffix = labels.title_parts({"tab_id": 1, "title": "user@host"})
+        assert labels.shorten_title(name, 7, suffix) == "user@h…"
 
 
 def render(tabs, width, active_index):
@@ -123,8 +126,6 @@ def render(tabs, width, active_index):
             os_window_id=1,
             is_active=i == active_index,
             needs_attention=i == previous_index,
-            session_name="reana",
-            active_session_name="reana",
             layout_name="stack" if i == 2 else "splits",
             num_window_groups=2 if i == 2 else 1,
         )
@@ -180,25 +181,18 @@ def test_rendering():
         assert directory in wide_row, wide_row
     assert "…" not in wide_row, wide_row
     tabs.append(tab(5, "/projects/reana-workflow-controller", ["nvim"]))
-    # Leave room for the fixed traffic-light/session prefix and five tabs.
+    # Leave room for the fixed traffic-light prefix and five tabs.
     for active in range(5):
         row = render(tabs, 95, active)
     print("Five tabs:", row)
 
 
-def test_session_prefix_width():
-    for active_session, alerts, mode, prefix in (
-        ("reana", (), "", " ⬤ ⬤ ⬤ [reana] "),
-        ("reana", ("mail", "task"), "", " ⬤ ⬤ ⬤ [reana mail! task!] "),
-        ("reana", (), "resize", " ⬤ ⬤ ⬤ [reana] RESIZE-MODE "),
-        ("reana", ("mail",), "resize", " ⬤ ⬤ ⬤ [reana mail!] RESIZE-MODE "),
-        ("", (), "", " ⬤ ⬤ ⬤ "),
+def test_prefix_width():
+    for mode, prefix in (
+        ("", " ⬤ ⬤ ⬤ "),
+        ("resize", " ⬤ ⬤ ⬤ RESIZE-MODE "),
     ):
         tabs = [tab(1, "/projects/reana", ["nvim"], name="long title " * 10)]
-        for tab_id, session in enumerate(alerts, 2):
-            alert = tab(tab_id, "/other", ["zsh"], session=session)
-            alert.active_window.needs_attention = True
-            tabs.append(alert)
         boss = boss_for(tabs)
         boss.mappings.current_keyboard_mode_name = mode
         bar = native.TabBar(1)
@@ -209,7 +203,6 @@ def test_session_prefix_width():
             tab_id=1,
             os_window_id=1,
             is_active=True,
-            active_session_name=active_session,
         )
         with (
             patch.object(labels, "get_boss", return_value=boss),
@@ -227,7 +220,7 @@ def test_session_prefix_width():
         # passed to Kitty was predicted before drawing. Compare the production
         # values directly, without duplicating the prefix-width formula here.
         actual_prefix_width, remaining_width = renderer.call_args.args[3:5]
-        assert actual_prefix_width + remaining_width == 80, (alerts, mode)
+        assert actual_prefix_width + remaining_width == 80, mode
         row = str(bar.screen.line(0)).rstrip()
         assert row.startswith(prefix), row
         assert end == 80 and row.endswith("…*"), row
@@ -269,7 +262,6 @@ def test_window_focus():
                         tab_id=window_id,
                         os_window_id=window_id,
                         is_active=True,
-                        active_session_name="reana",
                     )
                     # Use Kitty's focus callback, rendering synchronously when
                     # it requests a redraw. No terminal output drives updates.
@@ -293,7 +285,7 @@ def test_window_focus():
                         line = bar.screen.line(0)
                         # Both OS windows retain an active tab; only one (or
                         # neither, when another app is focused) gets colours.
-                        assert str(line).rstrip() == " ⬤ ⬤ ⬤ [reana] 1:@nvim*"
+                        assert str(line).rstrip() == " ⬤ ⬤ ⬤ 1:reana@nvim*"
                         colors = (
                             (0xFF5F57, 0xFEBC2E, 0x28C840)
                             if focused
@@ -304,7 +296,7 @@ def test_window_focus():
                             assert circle.fg == native.as_rgb(color)
                             assert not circle.bold
                         # The indicator must not leak its colour or style.
-                        title = line.cursor_from(wcswidth(" ⬤ ⬤ ⬤ [reana] "))
+                        title = line.cursor_from(wcswidth(" ⬤ ⬤ ⬤ "))
                         assert title.fg == native.as_rgb(
                             int(options.active_tab_foreground)
                             if focused
@@ -333,9 +325,7 @@ def test_unfocused_foreground():
                 )
             )
             tabs = [tab(i, "/projects/reana", ["nvim"]) for i in (1, 2, 3)]
-            mail = tab(4, "/mail", ["neomutt"], session="mail")
-            mail.active_window.needs_attention = True
-            boss = boss_for([*tabs, mail])
+            boss = boss_for(tabs)
             boss.mappings.current_keyboard_mode_name = "resize"
             data = [
                 native.TabBarData(
@@ -344,7 +334,6 @@ def test_unfocused_foreground():
                     os_window_id=1,
                     is_active=t.id == 1,
                     needs_attention=t.id == 2,
-                    active_session_name="reana",
                 )
                 for t in tabs
             ]
@@ -375,11 +364,11 @@ def test_unfocused_foreground():
                         )
                     )
                     if not focused_id:
-                        for text in ("reana", "RESIZE-MODE", "1:@nvim", "3:@nvim"):
+                        for text in ("RESIZE-MODE", "1:reana@nvim", "3:reana@nvim"):
                             assert cells[row.index(text)].fg == native.as_rgb(
                                 int(get_options().color8)
                             )
-                    assert "mail!" in row and "2:@nvim!" in row, row
+                    assert "2:reana@nvim!" in row, row
             # Focus loss changes only foregrounds, including with inverted
             # alerts, mode labels, separators and blank cells after the tabs.
             assert snapshots[0][0] == snapshots[1][0]
@@ -406,9 +395,7 @@ def test_renderer_fallback():
     ):
         bar = native.TabBar(1)
         bar.screen.resize(1, 40)
-        data = native.TabBarData(
-            title="fallback", tab_id=1, os_window_id=1, active_session_name="reana"
-        )
+        data = native.TabBarData(title="fallback", tab_id=1, os_window_id=1)
         with (
             patch.object(labels, "get_boss", return_value=boss),
             patch.object(native, "get_boss", return_value=boss),
@@ -437,7 +424,7 @@ elif __name__ == "__main__":
     ):
         test_names_and_labels()
         test_rendering()
-        test_session_prefix_width()
+        test_prefix_width()
         test_window_focus()
         test_unfocused_foreground()
         test_renderer_fallback()

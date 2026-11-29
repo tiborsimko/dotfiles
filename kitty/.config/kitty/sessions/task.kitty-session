@@ -1,3 +1,0 @@
-new_tab
-cd ~
-launch --env KITTY_SI_RUN_COMMAND_AT_STARTUP="tasksh"

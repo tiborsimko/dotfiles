@@ -1,9 +1,0 @@
-new_tab
-cd ~/Code/github.com/reanahub/reana
-launch
-
-new_tab
-cd ~/Code/github.com/reanahub/reana-demo-root6-roofit
-launch
-
-focus_tab 0

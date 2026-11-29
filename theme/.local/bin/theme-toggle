@@ -178,12 +178,14 @@ if command -v nvim &>/dev/null; then
   shopt -u nullglob
 fi
 
-# Reload NeoMutt in the native Kitty mail session. The socket address is
+# Reload manually launched NeoMutt panes in this Kitty instance. The socket is
 # inherited by commands launched inside Kitty and is deliberately not forwarded
 # over SSH.
 if ((kitty_enabled)) && command -v kitten &>/dev/null && [[ -n ${KITTY_LISTEN_ON:-} ]]; then
-  kitten @ send-key --match 'session:^mail$ and var:role=neomutt' f5 \
-    >/dev/null 2>&1 || true
+  while IFS= read -r pane; do
+    [[ -n "$pane" ]] || continue
+    kitten @ send-key --match "id:$pane" f5 >/dev/null 2>&1 || true
+  done < <("${KITTY_CONFIG_DIRECTORY:-$HOME/.config/kitty}/neomutt-windows.sh" 2>/dev/null)
 fi
 
 # Keep the Tmux path for remote hosts and the historical terminal setup.

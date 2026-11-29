@@ -1,3 +1,0 @@
-new_tab
-cd ~/private/journal
-launch --env KITTY_SI_RUN_COMMAND_AT_STARTUP="nvim \"+autocmd User VeryLazy ++once lua vim.schedule(function() vim.api.nvim_input(' jj') end)\""

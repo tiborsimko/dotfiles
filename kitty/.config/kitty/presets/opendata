@@ -1,0 +1,4 @@
+# Portal on the left, curation above the client on the right.
+pane ~/Code/github.com/cernopendata/opendata.cern.ch
+split vsplit ~/Code/github.com/cernopendata/data-curation
+split hsplit ~/Code/github.com/cernopendata/cernopendata-client "workon cernopendata-client"
