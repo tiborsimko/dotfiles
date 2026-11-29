@@ -13,6 +13,7 @@ from kitty.window import Window as KittyWindow
 from kitty.window_list import WindowList
 from kitty.config import load_config
 from kitty.fast_data_types import DECAWM, get_options, set_options, wcswidth
+from kitty.layout.interface import create_layout_object_for, evict_cached_layouts
 
 from kitty import tab_bar as native
 
@@ -494,6 +495,30 @@ def test_current_pane():
     assert current(over_cmd_p, 3) == [(1, False)]
 
 
+def test_redraw_keeps_zoomed_splits():
+    redraw = load("dotfiles_redraw", "kitty/.config/kitty/redraw-os-window.py")
+    split_name = "splits:proportional=true"
+    old_tab, new_tab = Mock(id=701), Mock(id=702)
+    splits = create_layout_object_for(split_name, 1, old_tab.id)
+    stack = create_layout_object_for("stack", 1, old_tab.id)
+    # A native detach can leave a stale split layout in the tab's cache.
+    old_tab._current_layout_name = split_name
+    old_tab.current_layout = splits
+    old_tab._used_layouts = {split_name: Mock(), "stack": stack}
+    boss = Mock()
+    boss._move_tab_to.return_value = new_tab
+    try:
+        assert redraw.move_tab(boss, old_tab, 2) == new_tab.id
+        boss._move_tab_to.assert_called_once_with(old_tab, 2)
+        # Cmd-Z asks Kitty's layout cache for the splits under the new tab ID.
+        assert create_layout_object_for(split_name, 2, new_tab.id) is splits
+        assert (splits.os_window_id, splits.tab_id) == (2, new_tab.id)
+        assert create_layout_object_for("stack", 2, new_tab.id) is stack
+    finally:
+        evict_cached_layouts(old_tab.id)
+        evict_cached_layouts(new_tab.id)
+
+
 def test_window_focus():
     original_options = get_options()
     try:
@@ -699,6 +724,7 @@ elif __name__ == "__main__":
         test_alert_watcher()
         test_return_pane()
         test_current_pane()
+        test_redraw_keeps_zoomed_splits()
         test_window_focus()
         test_unfocused_foreground()
         test_renderer_fallback()
