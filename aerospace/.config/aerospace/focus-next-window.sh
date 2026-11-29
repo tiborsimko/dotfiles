@@ -10,16 +10,14 @@ CURRENT=$(aerospace list-windows --focused --json | jq -r '.[0]')
 CURRENT_ID=$(echo "$CURRENT" | jq -r '.["window-id"]')
 CURRENT_APP=$(echo "$CURRENT" | jq -r '.["app-name"]')
 
-# Get all windows for this app (IDs and workspaces)
-WINDOWS=$(aerospace list-windows --all --json | jq -c ".[] | select(.[\"app-name\"] == \"$CURRENT_APP\") | {id: .[\"window-id\"], workspace: .workspace}")
+# Get the IDs of all windows of this app
+WINDOWS=$(aerospace list-windows --all --json | jq -r --arg app "$CURRENT_APP" '.[] | select(.["app-name"] == $app) | .["window-id"]')
 
-# Convert to arrays
+# Convert to an array
 IDS=()
-WORKSPACES=()
-while read -r win; do
-    [[ -z "$win" ]] && continue
-    IDS+=("$(echo "$win" | jq -r '.id')")
-    WORKSPACES+=("$(echo "$win" | jq -r '.workspace')")
+while read -r id; do
+    [[ -z "$id" ]] && continue
+    IDS+=("$id")
 done <<< "$WINDOWS"
 
 # Skip if only one window
@@ -29,7 +27,7 @@ done <<< "$WINDOWS"
 for i in "${!IDS[@]}"; do
     if [[ "${IDS[$i]}" == "$CURRENT_ID" ]]; then
         NEXT_INDEX=$(( (i + 1) % ${#IDS[@]} ))
-        aerospace workspace "${WORKSPACES[$NEXT_INDEX]}"
+        # Focusing the window switches to its workspace.
         aerospace focus --window-id "${IDS[$NEXT_INDEX]}"
         exit 0
     fi
