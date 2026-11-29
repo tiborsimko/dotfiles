@@ -7,6 +7,15 @@ set show-all-if-ambiguous on
 # Use vi mode in Readline prompts, matching Zsh
 set editing-mode vi
 
+# Keep familiar editing shortcuts in vi insert mode
+set keymap vi-insert
+"\C-a": beginning-of-line
+"\C-e": end-of-line
+"\C-b": backward-word
+"\C-f": forward-word
+"\C-k": kill-line
+"\C-l": clear-screen
+
 # Complete command history by up/down arrows
 "\e[A": history-search-backward
 "\e[B": history-search-forward
