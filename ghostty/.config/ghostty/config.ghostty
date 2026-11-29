@@ -133,11 +133,11 @@ copy-on-select = clipboard
 link-url = true
 link-previews = true
 
-# Font size.
-keybind = super+==increase_font_size:1
-keybind = super++=increase_font_size:1
-keybind = super+-=decrease_font_size:1
-keybind = super+shift+0=reset_font_size
+# Font size, changed in every pane as in Kitty.
+keybind = all:super+==increase_font_size:1
+keybind = all:super++=increase_font_size:1
+keybind = all:super+-=decrease_font_size:1
+keybind = all:super+shift+0=reset_font_size
 
 # Scrollback and search.
 keybind = super+home=scroll_to_top
