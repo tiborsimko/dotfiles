@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Capture the macOS clipboard as a Taskwarrior task. Invoked from AeroSpace
-# service mode with Alt-Space, then t. Capture is deliberately offline and
+# service mode with Hyper-Space, then t. Capture is deliberately offline and
 # untagged; metadata can be completed during review.
 set -euo pipefail
 

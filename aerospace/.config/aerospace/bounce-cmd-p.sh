@@ -11,7 +11,7 @@ set -euo pipefail
 # Karabiner's shell_command runs with a minimal PATH; reach Homebrew tools.
 export PATH="/opt/homebrew/bin:$PATH"
 
-TERMINAL_BINDING=$(aerospace config --get mode.apps.binding.t)
+TERMINAL_BINDING=$(aerospace config --get mode.main.binding.ctrl-alt-cmd-t)
 TERMINAL_APP=${TERMINAL_BINDING##*focus-app.sh }
 
 if [ "$TERMINAL_APP" = "$TERMINAL_BINDING" ]; then

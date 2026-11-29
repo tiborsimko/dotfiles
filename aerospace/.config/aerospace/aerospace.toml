@@ -11,9 +11,8 @@ start-at-login = true
 enable-normalization-flatten-containers = true
 enable-normalization-opposite-orientation-for-nested-containers = true
 
-# 10 px sliver of neighbours in accordion mode — a subtle navigation cue
-# without materially reducing the focused window's usable space.
-accordion-padding = 10
+# Hide neighbouring-window slivers in accordion mode.
+accordion-padding = 0
 
 # Default root layout for new workspaces
 default-root-container-layout = 'accordion'
@@ -27,7 +26,7 @@ on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
 # Neutralise macOS Cmd-H so apps never vanish silently.
 automatically-unhide-macos-hidden-apps = true
 
-# Declare persistent workspaces
+# Keep every workspace even while it is empty.
 persistent-workspaces = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
 
 # Keyboard preset (qwerty / dvorak)
@@ -43,91 +42,79 @@ outer.bottom = 0
 outer.top = 0
 outer.right = 0
 
-# Alt owns the AeroSpace keyspace. Digits address workspaces, HJKL address
-# directions, G enters app mode, and Space enters service mode.
+# Hyper (⌃⌥⌘, Karabiner's held Caps Lock) owns the AeroSpace keyspace. Digits
+# address workspaces, letters find apps wherever they are, HJKL address
+# directions, and Space enters service mode.
 [mode.main.binding]
 
-# Enter app-jumping and service modes.
-alt-g = 'mode apps'
-alt-space = 'mode service'
+# Enter service mode.
+ctrl-alt-cmd-space = 'mode service'
 
 # Focus neighbour with HJKL or arrows (stops at workspace edges)
-alt-h = 'focus left'
-alt-j = 'focus down'
-alt-k = 'focus up'
-alt-l = 'focus right'
-alt-left = 'focus left'
-alt-down = 'focus down'
-alt-up = 'focus up'
-alt-right = 'focus right'
+ctrl-alt-cmd-h = 'focus left'
+ctrl-alt-cmd-j = 'focus down'
+ctrl-alt-cmd-k = 'focus up'
+ctrl-alt-cmd-l = 'focus right'
+ctrl-alt-cmd-left = 'focus left'
+ctrl-alt-cmd-down = 'focus down'
+ctrl-alt-cmd-up = 'focus up'
+ctrl-alt-cmd-right = 'focus right'
 
 # Move window in layout
-alt-shift-h = 'move left'
-alt-shift-j = 'move down'
-alt-shift-k = 'move up'
-alt-shift-l = 'move right'
+ctrl-alt-cmd-shift-h = 'move left'
+ctrl-alt-cmd-shift-j = 'move down'
+ctrl-alt-cmd-shift-k = 'move up'
+ctrl-alt-cmd-shift-l = 'move right'
 
-# Resize in the same directions (mirrors i3 Mod+Ctrl+HJKL).
-ctrl-alt-h = 'resize width -50'
-ctrl-alt-j = 'resize height -50'
-ctrl-alt-k = 'resize height +50'
-ctrl-alt-l = 'resize width +50'
+# Resize along the parent container: minus shrinks, equal grows.
+ctrl-alt-cmd-minus = 'resize smart -50'
+ctrl-alt-cmd-equal = 'resize smart +50'
 
-# Workspaces (0 = back-and-forth to previous workspace)
-alt-1 = 'workspace 1'
-alt-2 = 'workspace 2'
-alt-3 = 'workspace 3'
-alt-4 = 'workspace 4'
-alt-5 = 'workspace 5'
-alt-6 = 'workspace 6'
-alt-7 = 'workspace 7'
-alt-8 = 'workspace 8'
-alt-9 = 'workspace 9'
-alt-0 = 'workspace-back-and-forth'
+# Work workspaces (0 = back-and-forth to previous workspace)
+ctrl-alt-cmd-1 = 'workspace 1'
+ctrl-alt-cmd-2 = 'workspace 2'
+ctrl-alt-cmd-3 = 'workspace 3'
+ctrl-alt-cmd-4 = 'workspace 4'
+ctrl-alt-cmd-5 = 'workspace 5'
+ctrl-alt-cmd-6 = 'workspace 6'
+ctrl-alt-cmd-7 = 'workspace 7'
+ctrl-alt-cmd-8 = 'workspace 8'
+ctrl-alt-cmd-9 = 'workspace 9'
+ctrl-alt-cmd-0 = 'workspace-back-and-forth'
 
 # Navigate non-empty workspaces on the focused monitor (stops at either end).
-alt-leftSquareBracket = 'list-workspaces --monitor focused --empty no | workspace --stdin prev'
-alt-rightSquareBracket = 'list-workspaces --monitor focused --empty no | workspace --stdin next'
+ctrl-alt-cmd-leftSquareBracket = 'list-workspaces --monitor focused --empty no | workspace --stdin prev'
+ctrl-alt-cmd-rightSquareBracket = 'list-workspaces --monitor focused --empty no | workspace --stdin next'
 
-alt-shift-1 = ['move-node-to-workspace 1', 'workspace 1']
-alt-shift-2 = ['move-node-to-workspace 2', 'workspace 2']
-alt-shift-3 = ['move-node-to-workspace 3', 'workspace 3']
-alt-shift-4 = ['move-node-to-workspace 4', 'workspace 4']
-alt-shift-5 = ['move-node-to-workspace 5', 'workspace 5']
-alt-shift-6 = ['move-node-to-workspace 6', 'workspace 6']
-alt-shift-7 = ['move-node-to-workspace 7', 'workspace 7']
-alt-shift-8 = ['move-node-to-workspace 8', 'workspace 8']
-alt-shift-9 = ['move-node-to-workspace 9', 'workspace 9']
+# Move window to workspace and follow it there
+ctrl-alt-cmd-shift-1 = ['move-node-to-workspace 1', 'workspace 1']
+ctrl-alt-cmd-shift-2 = ['move-node-to-workspace 2', 'workspace 2']
+ctrl-alt-cmd-shift-3 = ['move-node-to-workspace 3', 'workspace 3']
+ctrl-alt-cmd-shift-4 = ['move-node-to-workspace 4', 'workspace 4']
+ctrl-alt-cmd-shift-5 = ['move-node-to-workspace 5', 'workspace 5']
+ctrl-alt-cmd-shift-6 = ['move-node-to-workspace 6', 'workspace 6']
+ctrl-alt-cmd-shift-7 = ['move-node-to-workspace 7', 'workspace 7']
+ctrl-alt-cmd-shift-8 = ['move-node-to-workspace 8', 'workspace 8']
+ctrl-alt-cmd-shift-9 = ['move-node-to-workspace 9', 'workspace 9']
 
-# App mode: focus or launch an app, or cycle the current app's windows, then exit.
-[mode.apps.binding]
-esc = 'mode main'
-alt-g = 'mode main'
-b = [
-  'exec-and-forget ~/.config/aerospace/focus-app.sh --activate --prefer-title "Google Chrome – work" "Google Chrome"',
-  'mode main',
-]
-c = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate Calendar', 'mode main']
-f = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate Finder', 'mode main']
-m = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate Mattermost', 'mode main']
-n = [
-  'exec-and-forget ~/.config/aerospace/focus-next-window.sh',
-  'mode main',
-]
-s = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate Slack', 'mode main']
-t = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate kitty', 'mode main']
-w = [
-  'exec-and-forget ~/.config/aerospace/focus-app.sh --activate "WhatsApp Web"',
-  'mode main',
-]
-x = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate X', 'mode main']
-y = ['exec-and-forget ~/.config/aerospace/focus-app.sh --activate YouTube', 'mode main']
-z = [
-  'exec-and-forget ~/.config/aerospace/focus-app.sh --activate --prefer-title "Zoom Meeting" Zoom',
-  'mode main',
-]
+# Apps: focus the app's window, on this workspace first; never launch it.
+ctrl-alt-cmd-b = 'exec-and-forget ~/.config/aerospace/focus-app.sh "Google Chrome"'
+ctrl-alt-cmd-c = 'exec-and-forget ~/.config/aerospace/focus-app.sh Calendar'
+ctrl-alt-cmd-f = 'exec-and-forget ~/.config/aerospace/focus-app.sh Finder'
+ctrl-alt-cmd-m = 'exec-and-forget ~/.config/aerospace/focus-app.sh Mattermost'
+ctrl-alt-cmd-p = 'exec-and-forget ~/.config/aerospace/focus-app.sh Preview'
+ctrl-alt-cmd-s = 'exec-and-forget ~/.config/aerospace/focus-app.sh Slack'
+ctrl-alt-cmd-t = 'exec-and-forget ~/.config/aerospace/focus-app.sh kitty'
+ctrl-alt-cmd-w = 'exec-and-forget ~/.config/aerospace/focus-app.sh "WhatsApp Web"'
+ctrl-alt-cmd-x = 'exec-and-forget ~/.config/aerospace/focus-app.sh X'
+ctrl-alt-cmd-y = 'exec-and-forget ~/.config/aerospace/focus-app.sh YouTube'
+ctrl-alt-cmd-z = 'exec-and-forget ~/.config/aerospace/focus-app.sh --prefer-title "Zoom Meeting" Zoom'
 
-# Service mode: entered with Alt-Space; most single-key actions auto-exit.
+# Window selection: Raycast app/window picker, or the current app's next window.
+ctrl-alt-cmd-g = 'exec-and-forget osascript -e "tell application \"System Events\" to key code 48 using {option down}"'
+ctrl-alt-cmd-n = 'exec-and-forget ~/.config/aerospace/focus-next-window.sh'
+
+# Service mode: entered with Hyper-Space; most single-key actions auto-exit.
 # Volume up/down remain in service mode so they can be repeated.
 [mode.service.binding]
 esc = 'mode main'
@@ -148,12 +135,6 @@ f = ['layout floating tiling', 'mode main'] # toggle floating/tiling
 r = ['flatten-workspace-tree', 'mode main'] # reset layout
 b = ['balance-sizes', 'mode main']
 
-# Window selection
-g = [
-  'exec-and-forget osascript -e "tell application \"System Events\" to key code 48 using {option down}"',
-  'mode main',
-] # Raycast app/window picker
-
 # Multi-monitor
 o = ['move-workspace-to-monitor --wrap-around next', 'mode main']
 a = [
@@ -163,7 +144,7 @@ a = [
 left = ['focus-monitor --wrap-around prev', 'mode main']
 right = ['focus-monitor --wrap-around next', 'mode main']
 
-# Joins live in service mode because Alt-H/J/K/L are focus bindings.
+# Joins live in service mode because Hyper-H/J/K/L are focus bindings.
 h = ['join-with left', 'mode main']
 j = ['join-with down', 'mode main']
 k = ['join-with up', 'mode main']
