@@ -71,6 +71,10 @@ command-palette-entry = clear
 keybind = super+p=toggle_command_palette
 keybind = super+g=toggle_command_palette
 
+# Name the tab, and with it a one-tab window, with Kitty's rename keys.
+keybind = super+e=prompt_tab_title
+keybind = super+shift+e=prompt_tab_title
+
 # Tab selection.
 keybind = super+1=goto_tab:1
 keybind = super+2=goto_tab:2
