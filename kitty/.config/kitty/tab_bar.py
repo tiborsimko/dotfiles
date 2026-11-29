@@ -179,7 +179,7 @@ def window_label(os_window_id: int, window=None) -> tuple[str, str]:
 def remote_alerts(os_window_id: int) -> tuple[str, ...]:
     """Label each other OS window holding a pane that needs attention, once.
 
-    List them in creation order. Cmd-I then shows which of their tabs rang.
+    List them in creation order, in which Cmd-I visits them (focus-alert.py).
     """
     if get_boss is None:
         raise RuntimeError("Kitty internals are unavailable")

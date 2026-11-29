@@ -5,17 +5,21 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from kitty.boss import Boss
 from kitty.tabs import Tab as KittyTab
+from kitty.tabs import TabManager as KittyTabManager
+from kitty.types import DockSpec
 from kitty.window import Window as KittyWindow
 from kitty.window_list import WindowList
 from kitty.config import load_config
 from kitty.fast_data_types import DECAWM, get_options, set_options, wcswidth
 from kitty.layout.interface import create_layout_object_for, evict_cached_layouts
 
+from kitty import boss as native_boss
 from kitty import tab_bar as native
+from kitty import window as native_window
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -495,6 +499,137 @@ def test_current_pane():
     assert current(over_cmd_p, 3) == [(1, False)]
 
 
+class AlertPane(GroupedPane):
+    """A pane whose alert Kitty's own focus handling clears."""
+
+    focus_changed = KittyWindow.focus_changed
+    clear_needs_attention = KittyWindow.clear_needs_attention
+    is_active = KittyWindow.is_active
+    destroyed = ignore_focus_changes = is_focused = False
+    actions_on_focus_change = ()
+    last_cmd_end_notification = None
+    title = ""
+
+    def __init__(self, pane_id, overlay_for=None):
+        super().__init__(pane_id, 0, overlay_for)
+        self.screen, self.program_status_seen_by_user = Mock(), Mock()
+
+
+class AlertTab(GroupedTab):
+    active_window = KittyTab.active_window
+    set_active_window = KittyTab.set_active_window
+    relayout_borders = mark_tab_bar_dirty = Mock()
+
+
+class AlertManager(Manager):
+    active_tab = KittyTabManager.active_tab
+    active_tab_idx = KittyTabManager.active_tab_idx
+    active_window = KittyTabManager.active_window
+    _active_tab_idx = 0
+    tabs = property(list)
+    tab_bar = mark_tab_bar_dirty = Mock()
+
+    def __init__(self, *tabs):
+        super().__init__(tabs)
+        self.active_tab_history = []
+
+    def set_active_tab(self, tab, for_keep_focus=None):
+        self.active_tab_idx = self.index(tab)
+
+
+class AlertBoss:
+    set_active_window = Boss.set_active_window
+    on_focus = Boss.on_focus
+    active_tab_manager = Boss.active_tab_manager
+    active_tab = Boss.active_tab
+    active_window = Boss.active_window
+
+    def __init__(self, os_window_map):
+        self.os_window_map = os_window_map
+
+
+def test_focus_alert():
+    alert = load("dotfiles_focus_alert", "kitty/.config/kitty/focus-alert.py")
+    panes = {i: AlertPane(i) for i in range(1, 15)}
+    panes[13] = AlertPane(13, overlay_for=12)
+    dock = panes[14]
+    focus = {"id": 2}
+
+    def manager(os_window_id, *tabs):
+        for pane_id in (i for ids in tabs for i in ids):
+            panes[pane_id].os_window_id = os_window_id
+        return AlertManager(
+            *(AlertTab(ids[0], "", *(panes[i] for i in ids)) for ids in tabs)
+        )
+
+    def focused_os_window():
+        return focus["id"]
+
+    def focus_os_window(os_window_id, *args):
+        boss.on_focus(focus["id"], False)
+        focus["id"] = os_window_id
+        boss.on_focus(os_window_id, True)
+
+    with (
+        patch.object(native_boss, "current_focused_os_window_id", focused_os_window),
+        patch.object(native_window, "current_focused_os_window_id", focused_os_window),
+        patch.object(native_boss, "focus_os_window", focus_os_window),
+        patch.object(native_boss, "cocoa_set_menubar_title", create=True),
+        patch.object(native_boss, "is_wayland", return_value=False),
+        patch.object(native_window, "get_boss", lambda: boss),
+        patch.object(native_window, "call_watchers"),
+        patch.object(native_window, "update_ime_position_for_window"),
+    ):
+        # The last pane of each tab is active. IDs disagree with the visits.
+        boss = AlertBoss(
+            {
+                1: manager(1, (1,), (2, 3)),
+                2: manager(2, (9, 8), (7, 6), (12, 13, 11, 10)),
+                3: manager(3, (5,), (4,)),
+            }
+        )
+        current_tab = boss.os_window_map[2][1]
+        dock.os_window_id, dock.tabref = 2, lambda: current_tab
+        current_tab.windows.add_window(
+            dock, make_active=False, dock=DockSpec(focusable=False)
+        )
+        boss.os_window_map[3].active_tab_idx = 1
+        for pane in panes.values():
+            pane.is_focused = False
+        boss.os_window_map[2].active_tab_idx = 1
+        assert boss.active_window is panes[6]
+        # Kitty thinks a pane launched into a background tab is focused already.
+        panes[8].is_focused = True
+        for pane in panes.values():
+            pane.needs_attention = pane is not panes[6]
+        visits = []
+        while before := {i for i, p in panes.items() if p.needs_attention} - {dock.id}:
+            alert.handle_result([], None, 0, boss)
+            visits.append(boss.active_window.id)
+            # Each press clears one alert only, that of the pane it focuses.
+            after = {i for i, p in panes.items() if p.needs_attention}
+            assert before - after == {visits[-1]}, (visits, before, after)
+        assert visits == [7, 8, 9, 10, 13, 12, 11, 1, 3, 2, 4, 5], visits
+        # Only the dock, which cannot be visited, is left.
+        alert.handle_result([], None, 0, boss)
+        assert boss.active_window is panes[5] and dock.needs_attention
+        # Kitty thinks a split selected in the background is focused. It must
+        # hear that it is not when another split there is visited.
+        boss.os_window_map[1][1].set_active_window(panes[3])
+        panes[2].needs_attention = True
+        panes[3].screen.reset_mock()
+        alert.handle_result([], None, 0, boss)
+        boss.set_active_window(panes[3])
+        assert panes[3].screen.focus_changed.call_args_list == [call(False), call(True)]
+        # An alert that Kitty keeps until an OS window has focus stays till then.
+        focus_os_window(3)
+        panes[3].needs_attention = True
+        with patch.object(native_boss, "focus_os_window") as request:
+            alert.handle_result([], None, 0, boss)
+        assert request.call_args.args[0] == 1
+        assert panes[3].needs_attention
+
+
 def test_redraw_keeps_zoomed_splits():
     redraw = load("dotfiles_redraw", "kitty/.config/kitty/redraw-os-window.py")
     split_name = "splits:proportional=true"
@@ -724,6 +859,7 @@ elif __name__ == "__main__":
         test_alert_watcher()
         test_return_pane()
         test_current_pane()
+        test_focus_alert()
         test_redraw_keeps_zoomed_splits()
         test_window_focus()
         test_unfocused_foreground()
