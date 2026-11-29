@@ -240,9 +240,9 @@ alias v="nvim"
 alias vim="nvim"
 alias wr='workon reana && eval "$(reana-dev client-setup-environment)"'
 
-# Command abbreviations: only expands when the entire pre-cursor input matches
-# a key, so it stays out of the way mid-command. Tab expands and falls through
-# to normal completion. Keep keys to one lowercase letter; test.sh enforces it.
+# Command abbreviations: Space/Tab expand exact pre-cursor keys; Enter
+# expands only a bare abbreviation. Tab then runs normal completion.
+# Keep keys to one lowercase letter; test.sh enforces it.
 # `r` intentionally replaces Zsh's history-repeat builtin (use `builtin r`).
 typeset -gA ZSH_ABBREVS=(
     d docker
@@ -265,7 +265,7 @@ _expand_abbrev_tab() {
     fi
 }
 _expand_abbrev_accept() {
-    [[ -n $ZSH_ABBREVS[$LBUFFER] ]] && LBUFFER=$ZSH_ABBREVS[$LBUFFER]
+    [[ -n $ZSH_ABBREVS[$BUFFER] ]] && BUFFER=$ZSH_ABBREVS[$BUFFER]
     zle .accept-line
 }
 zle -N _expand_abbrev_space
@@ -273,8 +273,10 @@ zle -N _expand_abbrev_tab
 zle -N _expand_abbrev_accept
 bindkey -M viins ' '    _expand_abbrev_space
 bindkey -M viins '^M'   _expand_abbrev_accept
+bindkey -M viins '^J'   _expand_abbrev_accept
 bindkey -M viins '^[^M' _expand_abbrev_accept
 bindkey -M vicmd '^M'   _expand_abbrev_accept
+bindkey -M vicmd '^J'   _expand_abbrev_accept
 
 # Kubectl completion - lazy loaded
 __kubectl_lazy_load() {
