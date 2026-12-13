@@ -9,7 +9,6 @@
 # Example: reclaim-space docker-buildx colima
 # Example: BUILDX_MAX_SPACE=10GB reclaim-space docker-buildx
 # Example: reclaim-space --dry-run brew docker-all npm
-# Example: BUILDX_BUILDER=reana-multiarch reclaim-space docker-buildx
 
 set -eu
 
@@ -81,32 +80,67 @@ validate_buildx_max_space() {
     fi
 }
 
+# Read "name status" lines, set running_names to the running ones, and report
+# the others as skipped, calling them $1.
+collect_running() {
+    running_names=""
+    while read -r name status; do
+        if [ "$status" = running ]; then
+            running_names="$running_names $name"
+        elif [ -n "$name" ]; then
+            echo "Skipped $1 $name ($status)."
+        fi
+    done
+    if [ -z "$running_names" ]; then
+        echo "No running ${1}s."
+    fi
+}
+
+# Print each Colima profile with its lowercase status.
+colima_profiles() {
+    profiles_json=$(colima list --json) || return 1
+    printf '%s\n' "$profiles_json" | awk '
+        match($0, /"name":"[^"]*"/) {
+            name = substr($0, RSTART + 8, RLENGTH - 9)
+            status = "unknown"
+            if (match($0, /"status":"[^"]*"/))
+                status = tolower(substr($0, RSTART + 10, RLENGTH - 11))
+            print name, status
+        }
+    '
+}
+
 run_colima_target() {
     if ! command -v colima >/dev/null; then
         echo "Colima not installed; skipped."
         return
     fi
-    colima_profile="${COLIMA_PROFILE:-default}"
-    if ! colima status >/dev/null 2>&1; then
-        echo "Colima profile '$colima_profile' is stopped or inaccessible; skipped."
-        return
-    fi
-    echo "Return unused VM disk blocks to the host; profile: $colima_profile."
+    echo "Return unused VM disk blocks of running profiles to the host."
     # fstrim counts ranges offered for discard, including previously discarded
     # blocks. Adding them would also double-count preceding Docker cleanup.
     echo "Trim byte counts are excluded from cleanup totals."
-    set -- colima ssh -- sudo fstrim -av
-    if [ "$dry_run" -eq 1 ]; then
-        echo "Would run $*; host savings unknown."
+    if ! profiles=$(colima_profiles); then
+        echo "$target: failed to list profiles." >&2
+        failures=$((failures + 1))
         return
     fi
-    echo "Running $*."
-    if "$@"; then
-        echo "Trim complete."
-    else
-        echo "$target: failed to reclaim." >&2
-        failures=$((failures + 1))
-    fi
+    collect_running profile <<EOF
+$profiles
+EOF
+    for colima_profile in $running_names; do
+        set -- colima ssh --profile "$colima_profile" -- sudo fstrim -av
+        if [ "$dry_run" -eq 1 ]; then
+            echo "Would run $*; host savings unknown."
+            continue
+        fi
+        echo "Running $*."
+        if "$@"; then
+            echo "Trim complete."
+        else
+            echo "$target: failed to reclaim." >&2
+            failures=$((failures + 1))
+        fi
+    done
 }
 
 # Read Docker's own prune result: system df includes resources outside the
@@ -130,22 +164,49 @@ docker_reclaimed_kb() {
     '
 }
 
-docker_buildx_name() {
-    if [ -n "${BUILDX_BUILDER:-}" ]; then
-        printf '%s\n' "$BUILDX_BUILDER"
-    elif buildx_info=$(docker buildx inspect 2>/dev/null); then
-        printf '%s\n' "$buildx_info" | awk '
-            $1 == "Name:" { print $2; found = 1; exit }
-            END { if (!found) print "current" }
-        '
-    else
-        echo "current"
+# Print each reachable builder with "running" if all its nodes run, else the
+# first other node status.
+docker_buildx_builders() {
+    builders_json=$(docker buildx ls --format json) || return 1
+    printf '%s\n' "$builders_json" | awk '
+        match($0, /"Name":"[^"]*"/) {
+            name = substr($0, RSTART + 8, RLENGTH - 9)
+            rest = $0
+            status = ""
+            while (match(rest, /"Status":"[^"]*"/)) {
+                if (status == "" || status == "running")
+                    status = substr(rest, RSTART + 10, RLENGTH - 11)
+                rest = substr(rest, RSTART + RLENGTH)
+            }
+            if (status != "") print name, status
+        }
+    '
+}
+
+# Set running_names to the running builders, or count a failed listing;
+# pruning a stopped builder fails instead of starting it.
+collect_running_builders() {
+    if ! builders=$(docker_buildx_builders); then
+        echo "$target: failed to list builders." >&2
+        failures=$((failures + 1))
+        unknown_sizes=$((unknown_sizes + 1))
+        return 1
     fi
+    collect_running builder <<EOF
+$builders
+EOF
+}
+
+# Print " $1:name" for each of running_names.
+running_steps() {
+    for name in $running_names; do
+        printf ' %s:%s' "$1" "$name"
+    done
 }
 
 show_docker_buildx_usage() {
     # docker-buildx counts and prunes only private cache, not cache shared with images.
-    if buildx_usage=$(docker buildx du 2>/dev/null); then
+    if buildx_usage=$(docker ${2:+--context "$2"} buildx du --builder "$1" 2>/dev/null); then
         printf '%s\n' "$buildx_usage" | awk '
             $1 == "Total:" { total = $2 }
             $1 == "Private:" { private_size = $2 }
@@ -191,21 +252,29 @@ run_docker_target() {
     fi
     case $target in
     docker-buildx)
-        echo "Private cache over $buildx_max_space, least used first; builder: $(docker_buildx_name)."
-        docker_steps=buildx
+        echo "Private cache over $buildx_max_space per builder, least used first."
+        collect_running_builders || return 0
+        docker_steps=$(running_steps buildx)
         ;;
     docker-all)
         echo "WARNING: deletes unused data, including named volumes."
-        echo "Current Docker daemon; Buildx builder: $(docker_buildx_name)."
-        docker_steps="buildx-all system volumes"
+        echo "Current Docker daemon and all running Buildx builders."
+        collect_running_builders || return 0
+        docker_steps="$(running_steps buildx-all) system volumes"
         ;;
     *) docker_steps=${target#docker-} ;;
     esac
     docker_size_unknown=0
     for docker_step in $docker_steps; do
+        builder=${docker_step#*:}
+        # Buildx accepts a context's built-in builder only from that context.
+        buildx_context=""
+        if [ "$builder" != "$docker_step" ] && docker context inspect "$builder" >/dev/null 2>&1; then
+            buildx_context=$builder
+        fi
         case $docker_step in
-        buildx) set -- docker buildx prune --max-used-space "$buildx_max_space" -f ;;
-        buildx-all) set -- docker buildx prune --all -f ;;
+        buildx:*) set -- docker ${buildx_context:+--context "$buildx_context"} buildx prune --builder "$builder" --max-used-space "$buildx_max_space" -f ;;
+        buildx-all:*) set -- docker ${buildx_context:+--context "$buildx_context"} buildx prune --builder "$builder" --all -f ;;
         containers) set -- docker container prune -f ;;
         images) set -- docker image prune -f ;;
         system) set -- docker system prune --all --volumes -f ;;
@@ -215,7 +284,7 @@ run_docker_target() {
         esac
         if [ "$dry_run" -eq 1 ]; then
             case $docker_step in
-            buildx | buildx-all) show_docker_buildx_usage ;;
+            buildx:* | buildx-all:*) show_docker_buildx_usage "$builder" "$buildx_context" ;;
             esac
             echo "Would run $*; reclaimable size unknown."
             docker_size_unknown=1
@@ -234,7 +303,10 @@ run_docker_target() {
             echo "$target: failed to reclaim." >&2
             failures=$((failures + 1))
             docker_size_unknown=1
-            break
+            # Stop docker-all before it deletes more; still prune other builders.
+            if [ "$target" = docker-all ]; then
+                break
+            fi
         fi
     done
     if [ "$docker_size_unknown" -eq 1 ]; then
@@ -387,8 +459,8 @@ help() {
     printf '  %-18s %s\n' \
         all 'Reclaim usual targets (Docker: docker-buildx only).' \
         brew 'Clean Homebrew caches (brew cleanup --prune=all).' \
-        colima 'Return unused Colima VM disk blocks to the host.' \
-        docker-buildx 'Prune least-used build cache (default: keep 20GB private).' \
+        colima 'Return unused disk blocks of running Colima VMs to the host.' \
+        docker-buildx 'Prune least-used cache of running builders (default: 20GB each).' \
         docker-containers 'Prune all stopped Docker containers.' \
         docker-images 'Prune dangling Docker images.' \
         docker-all 'Prune all unused Docker data. WARNING: deletes volumes.' \
@@ -398,14 +470,11 @@ help() {
         npm 'Clean npm cache.' \
         pip 'Purge pip cache.' \
         relay 'Prune AI relay packet history.'
-    echo "Docker scope: current daemon and selected Buildx builder."
+    echo "Docker scope: current daemon and all running Buildx builders."
     echo "Environment:"
-    echo "  COLIMA_PROFILE     Select the Colima profile to trim (default: default)."
-    echo "  BUILDX_BUILDER     Override the selected builder for cache pruning."
     echo "  BUILDX_MAX_SPACE   Private cache to keep for docker-buildx, in whole GB (default: 20GB)."
     echo "Examples:"
     echo "  reclaim-space docker-buildx colima"
-    echo "  BUILDX_BUILDER=reana-multiarch reclaim-space docker-buildx"
     echo "  BUILDX_MAX_SPACE=10GB reclaim-space --dry-run docker-buildx"
 }
 
