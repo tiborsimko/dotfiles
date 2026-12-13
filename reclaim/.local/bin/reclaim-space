@@ -7,14 +7,14 @@
 # Example: reclaim-space all
 # Example: reclaim-space docker-buildx
 # Example: reclaim-space docker-buildx colima
-# Example: BUILDX_EXPIRE=360h reclaim-space docker-buildx
+# Example: BUILDX_MAX_SPACE=10GB reclaim-space docker-buildx
 # Example: reclaim-space --dry-run brew docker-all npm
 # Example: BUILDX_BUILDER=reana-multiarch reclaim-space docker-buildx
 
 set -eu
 
 relay_dir="${XDG_STATE_HOME:-$HOME/.local/state}/ai-relay"
-buildx_expire="${BUILDX_EXPIRE:-720h}"
+buildx_max_space="${BUILDX_MAX_SPACE:-20GB}"
 docker_log_dir=""
 
 cleanup_docker_log() {
@@ -67,16 +67,16 @@ reclaim_brew() {
     fi
 }
 
-validate_buildx_expire() {
-    # Go durations fit in signed 64-bit nanoseconds: at most 2562047 whole hours.
-    if ! printf '%s\n' "$buildx_expire" | awk '
+validate_buildx_max_space() {
+    # Zero or int64 overflow (Buildx reads GB as GiB) can lift the limit and prune all cache.
+    if ! printf '%s\n' "$buildx_max_space" | awk '
         {
-            if (NR != 1 || $0 !~ /^[0-9]+h$/ || $0 + 0 < 1 || $0 + 0 > 2562047)
+            if (NR != 1 || $0 !~ /^[0-9]+GB$/ || $0 + 0 < 1 || $0 + 0 > 8589934591)
                 invalid = 1
         }
         END { exit invalid }
     '; then
-        echo "[ERROR] BUILDX_EXPIRE must be whole hours from 1h to 2562047h; use 720h for 30 days." >&2
+        echo "[ERROR] BUILDX_MAX_SPACE must be whole gigabytes from 1GB to 8589934591GB; use 20GB by default." >&2
         return 1
     fi
 }
@@ -144,8 +144,7 @@ docker_buildx_name() {
 }
 
 show_docker_buildx_usage() {
-    # These totals cover all ages, not just the cache eligible for pruning.
-    # Buildx 0.38 ignores the age limit in `du --filter until=720h`.
+    # docker-buildx counts and prunes only private cache, not cache shared with images.
     if buildx_usage=$(docker buildx du 2>/dev/null); then
         printf '%s\n' "$buildx_usage" | awk '
             $1 == "Total:" { total = $2 }
@@ -157,7 +156,7 @@ show_docker_buildx_usage() {
                 } else {
                     if (shared_size == "") shared_size = "0B"
                     if (private_size == "") private_size = total
-                    printf "Cache usage (all ages): %s total, %s private, %s shared.\n", total, private_size, shared_size
+                    printf "Cache usage: %s total, %s private, %s shared.\n", total, private_size, shared_size
                 }
             }
         '
@@ -192,7 +191,7 @@ run_docker_target() {
     fi
     case $target in
     docker-buildx)
-        echo "Cache unused for $buildx_expire; builder: $(docker_buildx_name)."
+        echo "Private cache over $buildx_max_space, least used first; builder: $(docker_buildx_name)."
         docker_steps=buildx
         ;;
     docker-all)
@@ -205,7 +204,7 @@ run_docker_target() {
     docker_size_unknown=0
     for docker_step in $docker_steps; do
         case $docker_step in
-        buildx) set -- docker buildx prune --filter "until=$buildx_expire" -f ;;
+        buildx) set -- docker buildx prune --max-used-space "$buildx_max_space" -f ;;
         buildx-all) set -- docker buildx prune --all -f ;;
         containers) set -- docker container prune -f ;;
         images) set -- docker image prune -f ;;
@@ -389,7 +388,7 @@ help() {
         all 'Reclaim usual targets (Docker: docker-buildx only).' \
         brew 'Clean Homebrew caches (brew cleanup --prune=all).' \
         colima 'Return unused Colima VM disk blocks to the host.' \
-        docker-buildx 'Prune expired build cache (default: unused for 30 days).' \
+        docker-buildx 'Prune least-used build cache (default: keep 20GB private).' \
         docker-containers 'Prune all stopped Docker containers.' \
         docker-images 'Prune dangling Docker images.' \
         docker-all 'Prune all unused Docker data. WARNING: deletes volumes.' \
@@ -403,15 +402,15 @@ help() {
     echo "Environment:"
     echo "  COLIMA_PROFILE     Select the Colima profile to trim (default: default)."
     echo "  BUILDX_BUILDER     Override the selected builder for cache pruning."
-    echo "  BUILDX_EXPIRE      Positive whole hours for docker-buildx (default: 720h = 30 days)."
+    echo "  BUILDX_MAX_SPACE   Private cache to keep for docker-buildx, in whole GB (default: 20GB)."
     echo "Examples:"
     echo "  reclaim-space docker-buildx colima"
     echo "  BUILDX_BUILDER=reana-multiarch reclaim-space docker-buildx"
-    echo "  BUILDX_EXPIRE=360h reclaim-space --dry-run docker-buildx"
+    echo "  BUILDX_MAX_SPACE=10GB reclaim-space --dry-run docker-buildx"
 }
 
 dry_run=0
-needs_buildx_expire=0
+needs_buildx_max_space=0
 for arg in "$@"; do
     case $arg in
     --dry-run) dry_run=1 ;;
@@ -419,7 +418,7 @@ for arg in "$@"; do
         help
         exit 0
         ;;
-    all | docker-buildx) needs_buildx_expire=1 ;;
+    all | docker-buildx) needs_buildx_max_space=1 ;;
     brew | colima | docker-containers | docker-images | docker-all | gem | go | mise | npm | pip | relay) ;;
     docker)
         echo "[ERROR] Target 'docker' was removed; use 'docker-buildx' for cache cleanup or 'docker-all' to delete all unused data, including volumes." >&2
@@ -429,8 +428,8 @@ for arg in "$@"; do
     esac
 done
 
-if [ "$needs_buildx_expire" -eq 1 ]; then
-    validate_buildx_expire
+if [ "$needs_buildx_max_space" -eq 1 ]; then
+    validate_buildx_max_space
 fi
 
 count=0
