@@ -115,6 +115,7 @@ macro index,pager ,w1 "<limit>~(~d <1d)<enter>" "Widen to last 1 day"
 macro index,pager ,w7 "<limit>~(~d <1w)<enter>" "Widen to last 7 days"
 macro index,pager ,w9 "<limit>~(~d <30d)<enter>" "Widen to last 30 days"
 macro index,pager ,wa "<limit>all<enter>" "Widen to all messages"
+macro index,pager ,wt "<entire-thread>" "Widen to entire thread (Notmuch)"
 
 # Key bindings - mail archiving
 macro index,pager ,a ":set confirmappend=no delete=yes auto_tag=yes\n<save-message>=Archive\n<sync-mailbox>:set confirmappend=yes delete=ask-yes\n" "Move message(s) to Archive"
@@ -129,7 +130,6 @@ macro index,pager ,j "<enter-command>source ~/.cache/neomutt-jump.rc<enter>" "Ju
 macro index ,s "<vfolder-from-query>" "Notmuch: search mail"
 bind index ,l limit-current-thread
 macro pager ,l "<exit><limit-current-thread>" "Limit to current thread"
-macro index ,L "<entire-thread>" "Notmuch: reconstruct thread"
 
 # Key bindings - mbsync
 macro index ,u \
