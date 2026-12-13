@@ -135,6 +135,10 @@ f = ['layout floating tiling', 'mode main'] # toggle floating/tiling
 r = ['flatten-workspace-tree', 'mode main'] # reset layout
 b = ['balance-sizes', 'mode main']
 
+# Gather all windows into one column here (G), or ungather them (U)
+g = ['exec-and-forget ~/.config/aerospace/gather-windows.sh', 'mode main']
+u = ['exec-and-forget ~/.config/aerospace/gather-windows.sh --undo', 'mode main']
+
 # Multi-monitor
 o = ['move-workspace-to-monitor --wrap-around next', 'mode main']
 a = [
