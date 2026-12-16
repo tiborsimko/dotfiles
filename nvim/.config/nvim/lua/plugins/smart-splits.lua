@@ -1,10 +1,13 @@
 return {
   "mrjones2014/smart-splits.nvim",
-  build = "./kitty/install-kittens.bash",
   lazy = false,
+  dependencies = { "smart-splits-nvim/backend-kitty" },
   opts = {
-    at_edge = "stop",
-    disable_multiplexer_nav_when_zoomed = false,
+    move = { at_edge = "stop" },
+    mux = {
+      backend = "smart-splits-backend-kitty",
+      warn_if_unusable = false,
+    },
     ignored_buftypes = { "nofile" },
     ignored_filetypes = {
       "nofile",
