@@ -23,6 +23,9 @@ cursor-style = bar
 cursor-style-blink = false
 adjust-cursor-thickness = 3
 
+# Hide the mouse pointer while typing.
+mouse-hide-while-typing = true
+
 # Set window padding.
 window-padding-x = 4
 window-padding-y = 4
