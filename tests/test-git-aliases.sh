@@ -255,17 +255,35 @@ assert_equal "git:log master.. --author=Tibor --oneline" \
 assert_equal "git:log master.. --stat -p" "$(run_log --stat -p)" \
   "git l explicit combined output"
 
+green_commit=1111111111111111111111111111111111111111
+
+# Mock one pull request, whose fields can be overridden by variables.
 run_land() {
   # The function is evaluated by the child Bash process.
   # shellcheck disable=SC2016
-  SCRIPT="$x_script" "$BASH" -c '
+  SCRIPT="$x_script" COMMIT="$green_commit" \
+    GREEN='[{"conclusion": "SUCCESS"}]' "$BASH" -c '
     git() {
-      if [ "$1 $2" = "check-ref-format --branch" ]; then
-        return 0
-      fi
-      printf "git:%s\n" "$*"
+      case "$1 $2" in
+        "check-ref-format --branch") ;;
+        "remote get-url") echo upstream-url ;;
+        "rev-parse master") echo "${MASTER:-$COMMIT}" ;;
+        "rev-parse --verify") echo "${LOCAL:-$COMMIT}" ;;
+        *) printf "git:%s\n" "$*" ;;
+      esac
     }
-    gh() { echo 0; } # no open pull request
+    gh() {
+      local pr
+      pr="{\"number\": 123, \"state\": \"${STATE:-OPEN}\", \"isDraft\": ${DRAFT:-false},
+        \"baseRefName\": \"${BASE:-master}\", \"headRefOid\": \"$COMMIT\",
+        \"statusCheckRollup\": ${CHECKS:-$GREEN}}"
+      case "$1 $2 $*" in
+        "pr list "*) jq -r "${!#}" <<<"[$pr]" ;;
+        "run list "*) jq -r "${!#}" <<<"[${RUN:-}]" ;;
+        "pr view "*" --json state "*) echo MERGED ;;
+        "pr view "*) jq -r "${!#}" <<<"$pr" ;;
+      esac
+    }
     source "$SCRIPT"
   ' land-test "$@"
 }
@@ -276,11 +294,11 @@ assert_equal "$(printf '%s\n' \
   'git:fetch origin' \
   'git:checkout master' \
   'git:merge --ff-only upstream/master' \
-  'git:merge --ff-only topic' \
+  "git:merge --ff-only $green_commit" \
   'git:branch -d topic' \
-  'git:push upstream master' \
-  'git:push origin master' \
-  'git:push origin --delete topic')" \
+  "git:push upstream $green_commit:refs/heads/master" \
+  "git:push origin $green_commit:refs/heads/master" \
+  "git:push --force-with-lease=refs/heads/topic:$green_commit origin :refs/heads/topic")" \
   "$land_output" "git x land-branch"
 
 land_output=$(run_land land-pr 123)
@@ -288,16 +306,44 @@ assert_equal "$(printf '%s\n' \
   'git:fetch upstream' \
   'git:checkout master' \
   'git:merge --ff-only upstream/master' \
-  'git:merge --ff-only upstream/pr/123' \
+  "git:merge --ff-only $green_commit" \
   'git:branch -d pr-123' \
-  'git:push upstream master' \
-  'git:push origin master')" \
+  "git:push upstream $green_commit:refs/heads/master" \
+  "git:push origin $green_commit:refs/heads/master")" \
   "$land_output" "git x land-pr"
+
+for checks in null '[]' '[{"conclusion": "SKIPPED"}]' \
+  '[{"state": "SUCCESS"}, {"conclusion": "FAILURE"}]' \
+  '[{"state": "SUCCESS"}, {"conclusion": "CANCELLED"}]' \
+  '[{"state": "SUCCESS"}, {"conclusion": ""}]' \
+  '[{"conclusion": "SUCCESS"}, {"state": "PENDING"}]'; do
+  assert_equal "✘ git x: pull request 123 does not have green CI" \
+    "$(CHECKS="$checks" run_land land-pr 123 2>&1 || true)" \
+    "git x land-pr with checks $checks"
+done
+for conclusion in "" action_required cancelled failure startup_failure; do
+  run="{\"conclusion\": \"success\"}, {\"conclusion\": \"$conclusion\"}"
+  assert_equal "✘ git x: pull request 123 has CI runs without success" \
+    "$(RUN="$run" run_land land-pr 123 2>&1 || true)" \
+    "git x land-pr with '$conclusion' run"
+done
+for override in STATE=CLOSED DRAFT=true BASE=maint-1.0; do
+  assert_equal "✘ git x: pull request 123 is not open, ready and based on master" \
+    "$(export "${override?}" && run_land land-pr 123 2>&1 || true)" \
+    "git x land-pr with $override"
+done
+assert_equal "✘ git x: no open pull request for the current commit of topic" \
+  "$(LOCAL=2222 run_land land-branch topic 2>&1 || true)" \
+  "git x land-branch with an unpushed commit"
+if land_output=$(MASTER=2222 run_land land-pr 123 2>&1) ||
+  [[ "$land_output" == *git:push* ]]; then
+  fail "git x land-pr pushed other commits of local master"
+fi
 
 if invalid_output=$(run_land land-pr nope 2>&1); then
   fail "git x land-pr accepted a non-numeric pull-request number"
 fi
-assert_equal "git x: pull-request number must be numeric" "$invalid_output" \
+assert_equal "✘ git x: pull-request number must be numeric" "$invalid_output" \
   "git x error attribution"
 
 echo "Git aliases: OK"
