@@ -265,6 +265,7 @@ run_land() {
       fi
       printf "git:%s\n" "$*"
     }
+    gh() { echo 0; } # no open pull request
     source "$SCRIPT"
   ' land-test "$@"
 }

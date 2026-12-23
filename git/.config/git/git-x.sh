@@ -15,7 +15,7 @@ Usage:
 
 Fast-forward master through a local branch or upstream pull-request ref, push
 the result, and delete the corresponding local branch. land-branch also deletes
-the origin branch.
+the origin branch once GitHub no longer lists an open pull request for it.
 EOF
 }
 
@@ -31,6 +31,20 @@ require_arguments() {
     usage
     exit 2
   }
+}
+
+# Wait until GitHub marks the pull request as merged, because deleting its
+# branch earlier closes it instead.
+wait_for_merge() {
+  local branch=$1 upstream open
+  upstream=$(git remote get-url upstream) || return 1
+  for _ in {1..15}; do
+    open=$(gh pr list -R "$upstream" --head "$branch" --state open \
+      --json number --jq length) || return 1
+    [ "$open" != 0 ] || return 0
+    sleep 2
+  done
+  return 1
 }
 
 land_branch() {
@@ -49,6 +63,8 @@ land_branch() {
   git branch -d "$branch"
   git push upstream master
   git push origin master
+  wait_for_merge "$branch" ||
+    die "pull request not confirmed as merged; keeping origin/$branch"
   git push origin --delete "$branch"
 }
 
