@@ -33,7 +33,7 @@ capture_mail() {
     'Message body' |
     TASK_CAPTURE_DESCRIPTION="$description" \
       TASK_CAPTURE_TASK=/bin/echo \
-      "$mail_script"
+      "$BASH" "$mail_script"
 }
 
 mail_output=$(capture_mail 'Reply Alice on release planning +reana +focus')

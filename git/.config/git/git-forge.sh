@@ -307,8 +307,9 @@ if [ "$mode" = task ]; then
   [ -n "$reference" ] || die "Option --task requires an item number."
   [ "$reference" != . ] || die "Option --task requires a numeric item number."
   [ -x "$task_capture" ] || die "Task capture helper not found: $task_capture."
+  # For compatibility with Bash 3.2, which treats empty arrays as unset.
   exec "$task_capture" capture "$item_kind" "$reference" \
-    "${task_modifiers[@]}"
+    ${task_modifiers[@]+"${task_modifiers[@]}"}
 fi
 
 [ "${#task_modifiers[@]}" -eq 0 ] ||

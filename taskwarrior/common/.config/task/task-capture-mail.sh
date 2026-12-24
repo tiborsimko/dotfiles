@@ -27,7 +27,8 @@ task_capture_split_tags() {
     [[ "$tag" =~ $task_capture_tag_re ]] || break
     task_capture_description=$head
 
-    task_capture_tags=("$tag" "${task_capture_tags[@]}")
+    # For compatibility with Bash 3.2, which treats empty arrays as unset.
+    task_capture_tags=("$tag" ${task_capture_tags[@]+"${task_capture_tags[@]}"})
   done
 }
 
@@ -76,8 +77,12 @@ default="Reply ${from_name} on ${subject}"
 
 if [ "${TASK_CAPTURE_DESCRIPTION+x}" = x ]; then
   description=$TASK_CAPTURE_DESCRIPTION
-else
+elif [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
   read -e -r -i "$default" -p "Description [+tags]: " description < /dev/tty
+else
+  # For compatibility with Bash 3.2, which cannot prefill the answer.
+  printf 'Default: %s\n' "$default" > /dev/tty
+  read -e -r -p "Description [+tags] (Enter for default): " description < /dev/tty
 fi
 [ -z "$description" ] && description="$default"
 
@@ -89,5 +94,5 @@ else
   task_capture_split_tags "$description"
 fi
 
-"$task_command" add +mail "mid:$mid" "${task_capture_tags[@]}" \
+"$task_command" add +mail "mid:$mid" ${task_capture_tags[@]+"${task_capture_tags[@]}"} \
   -- "$task_capture_description"
