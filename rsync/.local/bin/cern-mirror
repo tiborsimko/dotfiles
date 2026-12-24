@@ -5,6 +5,35 @@
 # Example: cern-mirror # everything interesting
 # Example: cern-mirror www # only www and its subdirectories
 
+# Output helpers shared by the dotfiles scripts; keep them in step.
+# shellcheck disable=SC2329
+{
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+  if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+  print_arrow() {
+    if [ "$STDOUT_COLOUR" = true ]; then
+      printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+    else
+      printf '==> %s\n' "$2"
+    fi
+  }
+
+  print_label() {
+    if [ "$STDERR_COLOUR" = true ]; then
+      printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+    else
+      printf '%s: %s\n' "$2" "$3" >&2
+    fi
+  }
+
+  print_heading() { print_arrow 34 "$*"; }
+  print_command() { print_arrow 32 "$*"; }
+  print_success() { printf '%s\n' "$*"; }
+  print_warning() { print_label 33 Warning "$*"; }
+  print_error() { print_label 31 Error "$*"; }
+}
+
 SOURCEDIR=$HOME
 TARGETDIR=lxplus.cern.ch:
 
@@ -26,9 +55,7 @@ TARGETDIR=${TARGETDIR%/}
 # are we debugging?
 #echo "Debugging, dirs are:" ${SOURCEDIR}/ ${TARGETDIR} && exit 0
 
-echo
-echo "Syncing ${SOURCEDIR} ..."
-echo
+print_heading "Syncing ${SOURCEDIR}"
 
 # rsync files:
 rsync -rlptDvz --no-specials --no-devices -e ssh \
