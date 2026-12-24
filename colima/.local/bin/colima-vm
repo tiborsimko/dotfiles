@@ -7,12 +7,60 @@ QEMU_VERSION="${BINFMT_IMAGE##*:qemu-v}"
 readonly QEMU_VERSION="${QEMU_VERSION%-*}"
 readonly PROBE_IMAGE="busybox:1.37.0"
 
-heading() {
-  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then
-    printf '\033[1;34m==>\033[0m \033[1m%s\033[0m\n' "$*"
-  else
-    printf '==> %s\n' "$*"
-  fi
+# Output helpers shared by the dotfiles scripts; keep them in step.
+# shellcheck disable=SC2329
+{
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+  if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+  print_arrow() {
+    if [ "$STDOUT_COLOUR" = true ]; then
+      printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+    else
+      printf '==> %s\n' "$2"
+    fi
+  }
+
+  print_label() {
+    if [ "$STDERR_COLOUR" = true ]; then
+      printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+    else
+      printf '%s: %s\n' "$2" "$3" >&2
+    fi
+  }
+
+  print_heading() { print_arrow 34 "$*"; }
+  print_command() { print_arrow 32 "$*"; }
+  print_success() { printf '%s\n' "$*"; }
+  print_warning() { print_label 33 Warning "$*"; }
+  print_error() { print_label 31 Error "$*"; }
+
+  format_command() {
+    local arg display="" quote="'" escaped="'\\''"
+    for arg in "$@"; do
+      case $arg in
+      "{}") ;;
+      "" | *[!A-Za-z0-9_./=:,+@%-]*)
+        arg="'${arg//$quote/$escaped}'"
+        ;;
+      esac
+      display="$display $arg"
+    done
+    printf '%s' "${display# }"
+  }
+
+  # Not for shell functions (set -e does not apply inside them) or captured
+  # output (announce such commands with print_command instead).
+  run_cmd() {
+    local display status=0
+    display=$(format_command "$@")
+    print_command "$display"
+    "$@" || status=$?
+    if [ "$status" -ne 0 ]; then
+      print_error "Command \`$display\` exited with status $status."
+    fi
+    return "$status"
+  }
 }
 
 prepare_probe_image() {
@@ -37,7 +85,7 @@ probe_emulator() (
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  heading "Probing VM-wide amd64 emulation (builds and containers)"
+  print_heading "Probing VM-wide amd64 emulation (builds and containers)"
   probe_id=$(docker --context colima run --detach --rm --platform linux/amd64 \
     --network none --read-only --memory 128m --memory-swap 128m \
     --cpus 0.5 --pids-limit 32 --cap-drop ALL \
@@ -55,7 +103,7 @@ probe_emulator() (
     case "$version" in
     "qemu-x86_64 version $QEMU_VERSION ("*) ;;
     *)
-      echo "ERROR: Expected QEMU $QEMU_VERSION; run colima-vm start to refresh." >&2
+      print_error "Expected QEMU $QEMU_VERSION; run colima-vm start to refresh."
       return 1
       ;;
     esac
@@ -65,18 +113,18 @@ probe_emulator() (
     echo "Active emulator: Rosetta ($interpreter)"
     ;;
   *)
-    echo "ERROR: Unexpected amd64 interpreter: $interpreter" >&2
+    print_error "Unexpected amd64 interpreter: $interpreter."
     return 1
     ;;
   esac
   if [ -n "${1:-}" ] && [ "$active_emulator" != "$1" ]; then
-    echo "ERROR: Requested $1, but the live process uses $active_emulator." >&2
+    print_error "Requested $1, but the live process uses $active_emulator."
     return 1
   fi
 )
 
 select_emulator() {
-  heading "Selecting $1 for all amd64 builds and containers"
+  print_heading "Selecting $1 for all amd64 builds and containers"
   echo "Switch only when image builds and workflow jobs are idle."
   prepare_probe_image
   # Enable the requested interpreter before disabling the other one, so
@@ -88,13 +136,13 @@ select_emulator() {
       qemu) selected=qemu-x86_64; other=rosetta ;;
       rosetta) selected=rosetta; other=qemu-x86_64
         if [ ! -x /mnt/lima-rosetta/rosetta ]; then
-          echo "ERROR: Rosetta is unavailable; check its installation and restart Colima." >&2
+          echo "Error: Rosetta is unavailable; check its installation and restart Colima." >&2
           exit 1
         fi ;;
       *) exit 1 ;;
     esac
     if ! grep -q "^enabled$" "$binfmt_dir/status" || [ ! -f "$binfmt_dir/$selected" ]; then
-      echo "ERROR: $selected is not available; run colima-vm start first." >&2
+      echo "Error: $selected is not available; run colima-vm start first." >&2
       exit 1
     fi
     printf "1\n" > "$binfmt_dir/$selected"
@@ -106,9 +154,9 @@ select_emulator() {
 }
 
 status_colima() {
-  heading "Colima status"
+  print_heading "Colima status"
   colima status --profile default
-  heading "Registered amd64 interpreters"
+  print_heading "Registered amd64 interpreters"
   # shellcheck disable=SC2016 # Variables are expanded by the guest shell.
   colima ssh --profile default -- sh -ec '
     for name in qemu-x86_64 rosetta; do
@@ -126,7 +174,7 @@ start_colima() {
   local qemu_arches="amd64,arm,386,ppc64le,riscv64,s390x,mips64,mips64le,loong64"
   local binfmt_ok=false binfmt_output attempt arch builder_info
 
-  heading "Starting Colima"
+  print_heading "Starting Colima"
   colima start \
     --activate \
     --arch aarch64 \
@@ -140,28 +188,28 @@ start_colima() {
     --vm-type vz \
     --vz-rosetta
 
-  heading "Waiting for Docker to be ready"
+  print_heading "Waiting for Docker to be ready"
   until docker --context colima info >/dev/null 2>&1; do sleep 1; done
   prepare_probe_image
 
-  heading "Checking Rosetta availability (start selects QEMU)"
+  print_heading "Checking Rosetta availability (start selects QEMU)"
   if colima ssh -- test -x /mnt/lima-rosetta/rosetta &&
     colima ssh -- test -f /proc/sys/fs/binfmt_misc/rosetta; then
     echo "Rosetta is available for explicit selection."
   else
-    echo "WARNING: Rosetta is unavailable; check the macOS Rosetta installation and restart Colima." >&2
+    print_warning "Rosetta is unavailable; check the macOS Rosetta installation and restart Colima."
   fi
 
   # Keep app hostPath data on the big 300G data disk instead of the ~19G
   # root disk. Symlinks persist across VM restarts; `ln -sfnT` fails loudly
   # if a path already exists as a real directory (migrate manually then).
-  heading "Relocating app data directories onto the data disk"
+  print_heading "Relocating app data directories onto the data disk"
   for dir in reana lhcb-ntupling-service; do
     colima ssh -- sudo mkdir -p "/mnt/lima-colima/${dir}"
     colima ssh -- sudo ln -sfnT "/mnt/lima-colima/${dir}" "/var/${dir}"
   done
 
-  heading "Capping systemd journal size"
+  print_heading "Capping systemd journal size"
   colima ssh -- sudo mkdir -p /etc/systemd/journald.conf.d
   colima ssh -- sudo /usr/bin/bash -c "printf '[Journal]\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/size.conf"
   colima ssh -- sudo systemctl restart systemd-journald
@@ -171,7 +219,7 @@ start_colima() {
   # kernel uses the new binaries, even when /usr/bin still contains QEMU 7.
   # Keep Rosetta registered for explicit selection. Startup selects QEMU
   # for both amd64 containers and builds; binfmt does not distinguish them.
-  heading "Refreshing QEMU $QEMU_VERSION binfmt emulators"
+  print_heading "Refreshing QEMU $QEMU_VERSION binfmt emulators"
   for attempt in 1 2 3; do
     if binfmt_output=$(docker --context colima run --privileged --rm --platform linux/arm64 \
       "$BINFMT_IMAGE" --uninstall 'qemu-*' --install "$qemu_arches" 2>&1); then
@@ -186,35 +234,35 @@ start_colima() {
     fi
     printf '%s\n' "$binfmt_output"
     [ "$binfmt_ok" = true ] && break
-    echo "binfmt registration failed (attempt $attempt/3)." >&2
+    print_warning "Binfmt registration failed (attempt $attempt/3)."
     [ "$attempt" -lt 3 ] && sleep 3
   done
   if [ "$binfmt_ok" = false ]; then
-    echo "ERROR: QEMU refresh failed; inspect the registration errors before running amd64 workloads." >&2
+    print_error "QEMU refresh failed; inspect the registration errors before running amd64 workloads."
     return 1
   fi
 
   select_emulator qemu
 
-  heading "Setting colima as default buildx builder"
+  print_heading "Setting colima as default buildx builder"
   docker --context colima buildx use colima
 
-  heading "Supported platforms"
+  print_heading "Supported platforms"
   builder_info=$(docker --context colima buildx inspect)
   printf '%s\n' "$builder_info" | grep Platforms || true
-  heading "Ready"
+  print_success "Colima is ready."
 }
 
 stop_colima() {
-  heading "Stopping Colima"
+  print_heading "Stopping Colima"
   colima stop
 }
 
 destroy_colima() {
-  heading "Deleting Colima 'default' profile and its data"
+  print_heading "Deleting Colima 'default' profile and its data"
   colima delete --profile default --force --data
 
-  heading "Colima destroyed"
+  print_success "Colima destroyed."
   echo "Run 'colima-vm start' for a fresh setup."
 }
 
