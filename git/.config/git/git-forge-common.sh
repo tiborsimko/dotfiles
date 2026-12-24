@@ -5,7 +5,7 @@
 # the forge viewer and Taskwarrior capture helper; callers provide die().
 
 require_command() {
-  command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
+  command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1."
 }
 
 # Set current_forge, current_host, and current_project from the origin remote.
@@ -14,7 +14,7 @@ detect_current_forge() {
 
   require_command git
   if ! remote_url=$(git remote get-url origin 2>/dev/null); then
-    die "could not read the current repository's origin remote"
+    die "Could not read the current repository's origin remote."
   fi
 
   case "$remote_url" in
@@ -23,7 +23,7 @@ detect_current_forge() {
       remote_tail=${remote_tail#*@}
       authority=${remote_tail%%/*}
       [ "$authority" != "$remote_tail" ] ||
-        die "could not determine the project from origin remote: $remote_url"
+        die "Could not determine the project from origin remote: $remote_url."
       host=${authority%%:*}
       project=${remote_tail#*/}
       ;;
@@ -33,14 +33,14 @@ detect_current_forge() {
       project=${remote_tail#*:}
       ;;
     *)
-      die "unsupported origin remote URL: $remote_url"
+      die "Unsupported origin remote URL: $remote_url."
       ;;
   esac
 
   project=${project#/}
   project=${project%.git}
   [ -n "$host" ] && [ -n "$project" ] ||
-    die "could not parse the origin remote: $remote_url"
+    die "Could not parse the origin remote: $remote_url."
 
   case "$host" in
     github.com)
@@ -50,7 +50,7 @@ detect_current_forge() {
       current_forge=gitlab
       ;;
     *)
-      die "unsupported forge host in origin remote: $host"
+      die "Unsupported forge host in origin remote: $host."
       ;;
   esac
 
@@ -74,14 +74,14 @@ parse_canonical_url() {
         remote_kind=${BASH_REMATCH[3]}
         url_number=${BASH_REMATCH[4]}
       else
-        die "GitHub returned an unexpected URL: $forge_url"
+        die "GitHub returned an unexpected URL: $forge_url."
       fi
 
       case "$expected_kind:$remote_kind" in
         issue:issues | pr:pull)
           ;;
         *)
-          die "GitHub returned a URL for the wrong item kind: $forge_url"
+          die "GitHub returned a URL for the wrong item kind: $forge_url."
           ;;
       esac
       sigil='#'
@@ -94,7 +94,7 @@ parse_canonical_url() {
         url_number=${BASH_REMATCH[4]}
         forge_repo=${project_path##*/}
       else
-        die "GitLab returned an unexpected URL: $forge_url"
+        die "GitLab returned an unexpected URL: $forge_url."
       fi
 
       case "$expected_kind:$remote_kind" in
@@ -105,19 +105,19 @@ parse_canonical_url() {
           sigil='!'
           ;;
         *)
-          die "GitLab returned a URL for the wrong item kind: $forge_url"
+          die "GitLab returned a URL for the wrong item kind: $forge_url."
           ;;
       esac
       ;;
     *)
-      die "unsupported forge: $expected_forge"
+      die "Unsupported forge: $expected_forge."
       ;;
   esac
 
   [ "$forge_host" = "$expected_host" ] ||
-    die "forge host and canonical URL disagree"
+    die "Forge host and canonical URL disagree."
   [ "$url_number" = "$forge_number" ] ||
-    die "forge number and canonical URL disagree"
+    die "Forge number and canonical URL disagree."
 
   forge_description="${forge_repo}${sigil}${forge_number} — ${forge_title}"
 }
@@ -139,7 +139,7 @@ fetch_metadata() {
         gh issue view "$reference" --json number,title,state,url \
           --jq '[.number, .title, .state, .url] | @tsv'
       ); then
-        die "GitHub issue lookup failed for $reference"
+        die "GitHub issue lookup failed for $reference."
       fi
       ;;
     github:pr)
@@ -148,7 +148,7 @@ fetch_metadata() {
         gh pr view "$reference" --json number,title,state,url \
           --jq '[.number, .title, .state, .url] | @tsv'
       ); then
-        die "GitHub pull-request lookup failed for $reference"
+        die "GitHub pull-request lookup failed for $reference."
       fi
       ;;
     gitlab:issue)
@@ -158,12 +158,12 @@ fetch_metadata() {
           glab issue view "$reference" \
             --repo "$expected_host/$selected_project" --output json \
             --jq '[.iid, .title, .state, .web_url] | @tsv'
-        ) || die "GitLab issue lookup failed for $reference"
+        ) || die "GitLab issue lookup failed for $reference."
       elif ! metadata=$(
         glab issue view "$reference" --output json \
           --jq '[.iid, .title, .state, .web_url] | @tsv'
       ); then
-        die "GitLab issue lookup failed for $reference"
+        die "GitLab issue lookup failed for $reference."
       fi
       ;;
     gitlab:pr)
@@ -173,25 +173,25 @@ fetch_metadata() {
           glab mr view "$reference" \
             --repo "$expected_host/$selected_project" --output json \
             --jq '[.iid, .title, .state, .web_url] | @tsv'
-        ) || die "GitLab merge-request lookup failed for $reference"
+        ) || die "GitLab merge-request lookup failed for $reference."
       elif ! metadata=$(
         glab mr view "$reference" --output json \
           --jq '[.iid, .title, .state, .web_url] | @tsv'
       ); then
-        die "GitLab merge-request lookup failed for $reference"
+        die "GitLab merge-request lookup failed for $reference."
       fi
       ;;
     *)
-      die "unsupported forge item kind: $selected_forge $selected_kind"
+      die "Unsupported forge item kind: $selected_forge $selected_kind."
       ;;
   esac
 
   IFS=$'\t' read -r forge_number forge_title forge_state forge_url \
     <<<"$metadata"
 
-  [[ "$forge_number" =~ ^[0-9]+$ ]] || die "forge returned an invalid number"
-  [ -n "$forge_title" ] || die "forge returned an empty title"
-  [ -n "$forge_state" ] || die "forge returned an empty state"
+  [[ "$forge_number" =~ ^[0-9]+$ ]] || die "Forge returned an invalid number."
+  [ -n "$forge_title" ] || die "Forge returned an empty title."
+  [ -n "$forge_state" ] || die "Forge returned an empty state."
 
   parse_canonical_url "$selected_forge" "$selected_kind" "$expected_host"
 }

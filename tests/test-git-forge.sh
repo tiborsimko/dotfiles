@@ -109,15 +109,15 @@ task_output=$(
 assert_equal "capture issue 123 +focus project:DOTFILES" "$task_output" \
   "task capture with modifiers"
 
-assert_rejected "--task requires an item number" issue -t
-assert_rejected "--web and --task are mutually exclusive" issue 123 -w -t
-assert_rejected ". is only valid for a pull or merge request" issue .
-assert_rejected "--task requires a numeric item number" pr . -t
-assert_rejected "repository view does not accept an item selector" repo 123
-assert_rejected "only one item selector is allowed" issue 1 2
-assert_rejected "task modifiers require --task" issue 123 +focus
-assert_rejected "unknown option: -a" issue -a @me
-assert_rejected "unknown option: --state" issue --state closed
+assert_rejected "Error: Option --task requires an item number." issue -t
+assert_rejected "Error: Options --web and --task are mutually exclusive." issue 123 -w -t
+assert_rejected "Error: Item selector . is only valid for a pull or merge request." issue .
+assert_rejected "Error: Option --task requires a numeric item number." pr . -t
+assert_rejected "Error: Repository view does not accept an item selector." repo 123
+assert_rejected "Error: Only one item selector is allowed." issue 1 2
+assert_rejected "Error: Task modifiers require --task." issue 123 +focus
+assert_rejected "Error: Unknown option: -a." issue -a @me
+assert_rejected "Error: Unknown option: --state." issue --state closed
 
 capture_output=$(
   # The single-quoted program is evaluated by the child Bash process.

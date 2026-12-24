@@ -6,7 +6,61 @@ set -euo pipefail
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
-script_name=${0##*/}
+# Output helpers shared by the dotfiles scripts; keep them in step.
+# shellcheck disable=SC2329
+{
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+  if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+  print_arrow() {
+    if [ "$STDOUT_COLOUR" = true ]; then
+      printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+    else
+      printf '==> %s\n' "$2"
+    fi
+  }
+
+  print_label() {
+    if [ "$STDERR_COLOUR" = true ]; then
+      printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+    else
+      printf '%s: %s\n' "$2" "$3" >&2
+    fi
+  }
+
+  print_heading() { print_arrow 34 "$*"; }
+  print_command() { print_arrow 32 "$*"; }
+  print_success() { printf '%s\n' "$*"; }
+  print_warning() { print_label 33 Warning "$*"; }
+  print_error() { print_label 31 Error "$*"; }
+
+  format_command() {
+    local arg display="" quote="'" escaped="'\\''"
+    for arg in "$@"; do
+      case $arg in
+      "{}") ;;
+      "" | *[!A-Za-z0-9_./=:,+@%-]*)
+        arg="'${arg//$quote/$escaped}'"
+        ;;
+      esac
+      display="$display $arg"
+    done
+    printf '%s' "${display# }"
+  }
+
+  # Not for shell functions (set -e does not apply inside them) or captured
+  # output (announce such commands with print_command instead).
+  run_cmd() {
+    local display status=0
+    display=$(format_command "$@")
+    print_command "$display"
+    "$@" || status=$?
+    if [ "$status" -ne 0 ]; then
+      print_error "Command \`$display\` exited with status $status."
+    fi
+    return "$status"
+  }
+}
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 common_file=${GIT_FORGE_COMMON:-"$script_dir/git-forge-common.sh"}
 task_capture=${TASK_CAPTURE_GIT:-"${XDG_CONFIG_HOME:-$HOME/.config}/task/task-capture-git.sh"}
@@ -28,11 +82,11 @@ EOF
 }
 
 die() {
-  echo "$script_name: $*" >&2
+  print_error "$*"
   exit 1
 }
 
-[ -r "$common_file" ] || die "shared forge helper not found: $common_file"
+[ -r "$common_file" ] || die "Shared forge helper not found: $common_file."
 # shellcheck source=git/.config/git/git-forge-common.sh
 source "$common_file"
 
@@ -40,7 +94,7 @@ select_mode() {
   local selected=$1
 
   if [ "$mode" != terminal ] && [ "$mode" != "$selected" ]; then
-    die "--web and --task are mutually exclusive"
+    die "Options --web and --task are mutually exclusive."
   fi
   mode=$selected
 }
@@ -53,7 +107,7 @@ open_url() {
   elif command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$url"
   else
-    die "could not find open or xdg-open to launch a browser"
+    die "Could not find open or xdg-open to launch a browser."
   fi
 }
 
@@ -76,7 +130,7 @@ view_repo() {
       glab repo view --web
       ;;
     *)
-      die "unsupported repository mode: $mode"
+      die "Unsupported repository mode: $mode."
       ;;
   esac
 }
@@ -114,7 +168,7 @@ list_items() {
       open_url "https://$current_host/$current_project/-/merge_requests"
       ;;
     *)
-      die "unsupported item-list mode: $item_kind $mode"
+      die "Unsupported item-list mode: $item_kind $mode."
       ;;
   esac
 }
@@ -166,7 +220,7 @@ view_item() {
       fi
       ;;
     *)
-      die "unsupported forge item kind: $current_forge $item_kind"
+      die "Unsupported forge item kind: $current_forge $item_kind."
       ;;
   esac
 }
@@ -209,9 +263,9 @@ while [ "$#" -gt 0 ]; do
       break
       ;;
     . | [0-9]*)
-      [ -z "$reference" ] || die "only one item selector is allowed"
+      [ -z "$reference" ] || die "Only one item selector is allowed."
       if [ "$1" != . ] && [[ ! "$1" =~ ^[0-9]+$ ]]; then
-        die "item number must be numeric"
+        die "Item number must be numeric."
       fi
       reference=$1
       ;;
@@ -228,37 +282,37 @@ done
 if [ "$mode" != task ] && [ "${#task_modifiers[@]}" -gt 0 ]; then
   for modifier in "${task_modifiers[@]}"; do
     case "$modifier" in
-      -*) die "unknown option: $modifier" ;;
+      -*) die "Unknown option: $modifier." ;;
     esac
   done
 fi
 
 if [ -n "$unexpected_argument" ]; then
   case "$unexpected_argument" in
-    -*) die "unknown option: $unexpected_argument" ;;
-    *) die "unexpected argument: $unexpected_argument" ;;
+    -*) die "Unknown option: $unexpected_argument." ;;
+    *) die "Unexpected argument: $unexpected_argument." ;;
   esac
 fi
 
 if [ "$item_kind" = repo ]; then
-  [ -z "$reference" ] || die "repository view does not accept an item selector"
-  [ "$mode" != task ] || die "a repository cannot be captured as a task"
+  [ -z "$reference" ] || die "Repository view does not accept an item selector."
+  [ "$mode" != task ] || die "A repository cannot be captured as a task."
   [ "${#task_modifiers[@]}" -eq 0 ] ||
-    die "repository view does not accept task modifiers"
+    die "Repository view does not accept task modifiers."
 elif [ "$reference" = . ] && [ "$item_kind" != pr ]; then
-  die ". is only valid for a pull or merge request"
+  die "Item selector . is only valid for a pull or merge request."
 fi
 
 if [ "$mode" = task ]; then
-  [ -n "$reference" ] || die "--task requires an item number"
-  [ "$reference" != . ] || die "--task requires a numeric item number"
-  [ -x "$task_capture" ] || die "task capture helper not found: $task_capture"
+  [ -n "$reference" ] || die "Option --task requires an item number."
+  [ "$reference" != . ] || die "Option --task requires a numeric item number."
+  [ -x "$task_capture" ] || die "Task capture helper not found: $task_capture."
   exec "$task_capture" capture "$item_kind" "$reference" \
     "${task_modifiers[@]}"
 fi
 
 [ "${#task_modifiers[@]}" -eq 0 ] ||
-  die "task modifiers require --task"
+  die "Task modifiers require --task."
 
 detect_current_forge
 

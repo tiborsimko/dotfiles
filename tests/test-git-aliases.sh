@@ -288,51 +288,57 @@ run_land() {
   ' land-test "$@"
 }
 
+# Each Git command is announced before it runs.
+ran() { printf '==> git %s\ngit:%s\n' "$1" "$1"; }
+
 land_output=$(run_land land-branch topic)
-assert_equal "$(printf '%s\n' \
-  'git:fetch upstream' \
-  'git:fetch origin' \
-  'git:checkout master' \
-  'git:merge --ff-only upstream/master' \
-  "git:merge --ff-only $green_commit" \
-  'git:branch -d topic' \
-  "git:push upstream $green_commit:refs/heads/master" \
-  "git:push origin $green_commit:refs/heads/master" \
-  "git:push --force-with-lease=refs/heads/topic:$green_commit origin :refs/heads/topic")" \
-  "$land_output" "git x land-branch"
+assert_equal "$(
+  echo '==> Landing topic (pull request 123)'
+  ran 'fetch upstream'
+  ran 'fetch origin'
+  ran 'checkout master'
+  ran 'merge --ff-only upstream/master'
+  ran "merge --ff-only $green_commit"
+  ran 'branch -d topic'
+  ran "push upstream $green_commit:refs/heads/master"
+  ran "push origin $green_commit:refs/heads/master"
+  echo '==> Waiting for pull request 123 to be merged'
+  ran "push --force-with-lease=refs/heads/topic:$green_commit origin :refs/heads/topic"
+)" "$land_output" "git x land-branch"
 
 land_output=$(run_land land-pr 123)
-assert_equal "$(printf '%s\n' \
-  'git:fetch upstream' \
-  'git:checkout master' \
-  'git:merge --ff-only upstream/master' \
-  "git:merge --ff-only $green_commit" \
-  'git:branch -d pr-123' \
-  "git:push upstream $green_commit:refs/heads/master" \
-  "git:push origin $green_commit:refs/heads/master")" \
-  "$land_output" "git x land-pr"
+assert_equal "$(
+  echo '==> Landing pull request 123'
+  ran 'fetch upstream'
+  ran 'checkout master'
+  ran 'merge --ff-only upstream/master'
+  ran "merge --ff-only $green_commit"
+  ran 'branch -d pr-123'
+  ran "push upstream $green_commit:refs/heads/master"
+  ran "push origin $green_commit:refs/heads/master"
+)" "$land_output" "git x land-pr"
 
 for checks in null '[]' '[{"conclusion": "SKIPPED"}]' \
   '[{"state": "SUCCESS"}, {"conclusion": "FAILURE"}]' \
   '[{"state": "SUCCESS"}, {"conclusion": "CANCELLED"}]' \
   '[{"state": "SUCCESS"}, {"conclusion": ""}]' \
   '[{"conclusion": "SUCCESS"}, {"state": "PENDING"}]'; do
-  assert_equal "✘ git x: pull request 123 does not have green CI" \
+  assert_equal "Error: Pull request 123 does not have green CI." \
     "$(CHECKS="$checks" run_land land-pr 123 2>&1 || true)" \
     "git x land-pr with checks $checks"
 done
 for conclusion in "" action_required cancelled failure startup_failure; do
   run="{\"conclusion\": \"success\"}, {\"conclusion\": \"$conclusion\"}"
-  assert_equal "✘ git x: pull request 123 has CI runs without success" \
+  assert_equal "Error: Pull request 123 has CI runs without success." \
     "$(RUN="$run" run_land land-pr 123 2>&1 || true)" \
     "git x land-pr with '$conclusion' run"
 done
 for override in STATE=CLOSED DRAFT=true BASE=maint-1.0; do
-  assert_equal "✘ git x: pull request 123 is not open, ready and based on master" \
+  assert_equal "Error: Pull request 123 is not open, ready and based on master." \
     "$(export "${override?}" && run_land land-pr 123 2>&1 || true)" \
     "git x land-pr with $override"
 done
-assert_equal "✘ git x: no open pull request for the current commit of topic" \
+assert_equal "Error: No open pull request for the current commit of topic." \
   "$(LOCAL=2222 run_land land-branch topic 2>&1 || true)" \
   "git x land-branch with an unpushed commit"
 if land_output=$(MASTER=2222 run_land land-pr 123 2>&1) ||
@@ -343,7 +349,7 @@ fi
 if invalid_output=$(run_land land-pr nope 2>&1); then
   fail "git x land-pr accepted a non-numeric pull-request number"
 fi
-assert_equal "✘ git x: pull-request number must be numeric" "$invalid_output" \
+assert_equal "Error: Pull-request number must be numeric." "$invalid_output" \
   "git x error attribution"
 
 echo "Git aliases: OK"
