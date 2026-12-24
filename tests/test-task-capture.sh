@@ -8,7 +8,7 @@ dotfiles_dir=$(dirname -- "$test_dir")
 mail_script="$dotfiles_dir/taskwarrior/common/.config/task/task-capture-mail.sh"
 
 fail() {
-  echo "FAIL: $*" >&2
+  echo "Error: $*" >&2
   exit 1
 }
 

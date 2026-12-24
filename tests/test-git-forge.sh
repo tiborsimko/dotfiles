@@ -10,7 +10,7 @@ forge_common="$dotfiles_dir/git/.config/git/git-forge-common.sh"
 capture_script="$dotfiles_dir/taskwarrior/common/.config/task/task-capture-git.sh"
 
 fail() {
-  echo "FAIL: $*" >&2
+  echo "Error: $*" >&2
   exit 1
 }
 

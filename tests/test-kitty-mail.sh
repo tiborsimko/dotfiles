@@ -40,7 +40,7 @@ EOF
 mail_ids=$(env PATH="$test_dir/bin:$PATH" KITTY_TEST_STATE_FILE="$test_dir/state.json" \
   "$dotfiles_dir/kitty/.config/kitty/neomutt-windows.sh")
 if [[ $mail_ids != $'4\n1' ]]; then
-  printf 'FAIL: NeoMutt discovery\nexpected: %q\nactual:   %q\n' $'4\n1' "$mail_ids" >&2
+  printf 'Error: NeoMutt discovery\nexpected: %q\nactual:   %q\n' $'4\n1' "$mail_ids" >&2
   exit 1
 fi
 

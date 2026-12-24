@@ -5,26 +5,73 @@
 
 set -eo pipefail
 
-if [[ -t 1 ]]; then
-  RED=$'\033[1;31m'
-  GREEN=$'\033[1;32m'
-  ORANGE=$'\033[1;33m'
-  RESET=$'\033[0m'
-else
-  RED='' GREEN='' ORANGE='' RESET=''
-fi
+# Output helpers shared by the dotfiles scripts; keep them in step.
+# shellcheck disable=SC2329
+{
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+  if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+  print_arrow() {
+    if [ "$STDOUT_COLOUR" = true ]; then
+      printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+    else
+      printf '==> %s\n' "$2"
+    fi
+  }
+
+  print_label() {
+    if [ "$STDERR_COLOUR" = true ]; then
+      printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+    else
+      printf '%s: %s\n' "$2" "$3" >&2
+    fi
+  }
+
+  print_heading() { print_arrow 34 "$*"; }
+  print_command() { print_arrow 32 "$*"; }
+  print_success() { printf '%s\n' "$*"; }
+  print_warning() { print_label 33 Warning "$*"; }
+  print_error() { print_label 31 Error "$*"; }
+
+  format_command() {
+    local arg display="" quote="'" escaped="'\\''"
+    for arg in "$@"; do
+      case $arg in
+      "{}") ;;
+      "" | *[!A-Za-z0-9_./=:,+@%-]*)
+        arg="'${arg//$quote/$escaped}'"
+        ;;
+      esac
+      display="$display $arg"
+    done
+    printf '%s' "${display# }"
+  }
+
+  # Not for shell functions (set -e does not apply inside them) or captured
+  # output (announce such commands with print_command instead).
+  run_cmd() {
+    local display status=0
+    display=$(format_command "$@")
+    print_command "$display"
+    "$@" || status=$?
+    if [ "$status" -ne 0 ]; then
+      print_error "Command \`$display\` exited with status $status."
+    fi
+    return "$status"
+  }
+}
 
 passed=0
 failed=0
 warnings=0
 dotfiles_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
-section() { printf '\n=== %s ===\n' "$1"; }
+section() { print_heading "$1"; }
 
 check() {
   local bin=$1 cmd=$2
   if ! command -v "$bin" >/dev/null 2>&1; then
-    echo "${ORANGE}WARNING:${RESET} $bin missing"
+    print_warning "$bin is missing."
     warnings=$((warnings + 1))
     return 0
   fi
@@ -32,8 +79,8 @@ check() {
     printf '%s\n' "$output"
     passed=$((passed + 1))
   else
-    echo "${RED}FAIL:${RESET} $bin"
-    printf '%s\n' "$output"
+    printf '%s\n' "$output" >&2
+    print_error "$bin check failed."
     failed=$((failed + 1))
   fi
 }
@@ -71,7 +118,7 @@ check_abbrev_table() {
   local key keys_seen="" count=0 bad=0
 
   if ! grep -Fq "$marker" "$file"; then
-    echo "${RED}FAIL:${RESET} $label abbreviation table not found"
+    print_error "$label abbreviation table not found."
     failed=$((failed + 1))
     return
   fi
@@ -81,13 +128,13 @@ check_abbrev_table() {
     count=$((count + 1))
     keys_seen="${keys_seen:+$keys_seen }$key"
     if [[ ! "$key" =~ ^[a-z]$ ]]; then
-      echo "${RED}FAIL:${RESET} $label abbreviation '$key' is not one lowercase letter"
+      print_error "$label abbreviation '$key' is not one lowercase letter."
       bad=1
     fi
   done < <(abbrev_keys "$file" "$marker")
 
   if ((count == 0)); then
-    echo "${RED}FAIL:${RESET} $label abbreviation table is empty"
+    print_error "$label abbreviation table is empty."
     failed=$((failed + 1))
   elif ((bad > 0)); then
     failed=$((failed + 1))
@@ -124,21 +171,21 @@ if [[ -z "$stderr" ]]; then
   echo "OK"
   passed=$((passed + 1))
 else
-  echo "${RED}FAIL:${RESET} interactive shell"
-  printf '%s\n' "$stderr"
+  printf '%s\n' "$stderr" >&2
+  print_error "Interactive shell printed errors."
   failed=$((failed + 1))
 fi
 
 section "Mise activation"
 if ! command -v mise >/dev/null 2>&1; then
-  echo "${ORANGE}WARNING:${RESET} mise missing"
+  print_warning "mise is missing."
   warnings=$((warnings + 1))
 elif activate=$(mise activate bash 2>/dev/null); then
   eval "$activate"
   echo "OK"
   passed=$((passed + 1))
 else
-  echo "${RED}FAIL:${RESET} mise activate"
+  print_error "mise activate failed."
   failed=$((failed + 1))
 fi
 
@@ -162,25 +209,24 @@ if command -v helm >/dev/null 2>&1; then
     if echo "$output" | grep -q '^diff'; then
       passed=$((passed + 1))
     else
-      echo "${ORANGE}WARNING:${RESET} helm-diff plugin missing"
+      print_warning "helm-diff plugin is missing."
       warnings=$((warnings + 1))
     fi
   else
-    echo "${RED}FAIL:${RESET} helm plugin list"
-    printf '%s\n' "$output"
+    printf '%s\n' "$output" >&2
+    print_error "helm plugin list failed."
     failed=$((failed + 1))
   fi
 fi
 
-echo
-pass_color="" fail_color="" warn_color=""
-if ((passed > 0)); then pass_color=$GREEN; fi
-if ((failed > 0)); then fail_color=$RED; fi
-if ((warnings > 0)); then warn_color=$ORANGE; fi
-printf '=== %s%d PASSED%s, %s%d FAILED%s, %s%d WARNINGS%s ===\n' \
-  "$pass_color" "$passed" "$RESET" \
-  "$fail_color" "$failed" "$RESET" \
-  "$warn_color" "$warnings" "$RESET"
+section "Test results"
+verdict=""
+add_result() { verdict="${verdict:+$verdict, }$1"; }
+((passed == 0)) || add_result "$passed passed"
+((failed == 0)) || add_result "$failed failed"
+((warnings != 1)) || add_result "1 warning"
+((warnings < 2)) || add_result "$warnings warnings"
+echo "${verdict:-0 passed}"
 
 if ((failed > 0)); then
   exit 1

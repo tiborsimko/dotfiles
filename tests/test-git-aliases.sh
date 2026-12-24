@@ -14,7 +14,7 @@ bash_config="$dotfiles_dir/bash/.bashrc"
 zsh_config="$dotfiles_dir/zsh/.config/zsh/.zshrc"
 
 fail() {
-  echo "FAIL: $*" >&2
+  echo "Error: $*" >&2
   exit 1
 }
 
