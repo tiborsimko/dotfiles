@@ -10,6 +10,62 @@ NERDFONTS=v3.5.1
 set -o errexit
 set -o nounset
 
+# Output helpers shared by the dotfiles scripts; keep them in step.
+# shellcheck disable=SC2329
+{
+  if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+  if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+  print_arrow() {
+    if [ "$STDOUT_COLOUR" = true ]; then
+      printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+    else
+      printf '==> %s\n' "$2"
+    fi
+  }
+
+  print_label() {
+    if [ "$STDERR_COLOUR" = true ]; then
+      printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+    else
+      printf '%s: %s\n' "$2" "$3" >&2
+    fi
+  }
+
+  print_heading() { print_arrow 34 "$*"; }
+  print_command() { print_arrow 32 "$*"; }
+  print_success() { printf '%s\n' "$*"; }
+  print_warning() { print_label 33 Warning "$*"; }
+  print_error() { print_label 31 Error "$*"; }
+
+  format_command() {
+    local arg display="" quote="'" escaped="'\\''"
+    for arg in "$@"; do
+      case $arg in
+      "{}") ;;
+      "" | *[!A-Za-z0-9_./=:,+@%-]*)
+        arg="'${arg//$quote/$escaped}'"
+        ;;
+      esac
+      display="$display $arg"
+    done
+    printf '%s' "${display# }"
+  }
+
+  # Not for shell functions (set -e does not apply inside them) or captured
+  # output (announce such commands with print_command instead).
+  run_cmd() {
+    local display status=0
+    display=$(format_command "$@")
+    print_command "$display"
+    "$@" || status=$?
+    if [ "$status" -ne 0 ]; then
+      print_error "Command \`$display\` exited with status $status."
+    fi
+    return "$status"
+  }
+}
+
 # Wrap apt install so the caller's `DEBIAN_FRONTEND` propagates through
 # `sudo`, which resets env by default. Bare-metal callers stay interactive;
 # set `DEBIAN_FRONTEND=noninteractive` in the calling context (e.g. a
@@ -125,7 +181,7 @@ install_thinkfan() {
   local conf
   conf="thinkfan/$(hostname)/thinkfan.conf"
   if [ ! -f "$conf" ]; then
-    echo "[ERROR] No thinkfan config for $(hostname) (expected $conf)."
+    print_error "No thinkfan config for $(hostname) (expected $conf)."
     exit 1
   fi
   apt_install thinkfan
@@ -143,7 +199,7 @@ install_tlp() {
   local conf
   conf="tlp/$(hostname)/tlp.conf"
   if [ ! -f "$conf" ]; then
-    echo "[ERROR] No tlp config for $(hostname) (expected $conf)."
+    print_error "No tlp config for $(hostname) (expected $conf)."
     exit 1
   fi
   apt_install tlp
@@ -249,23 +305,27 @@ fi
 arg="$1"
 case $arg in
 --help) help ;;
-base-cli) install_base_cli ;;
-base-gui) install_base_gui ;;
-brave) install_brave ;;
-docker) install_docker ;;
-firefox) configure_firefox ;;
-floorp) install_floorp ;;
-gtktheme) install_gtktheme ;;
-latex) install_latex ;;
-librewolf) install_librewolf ;;
-locales) install_locales ;;
-mise) install_mise ;;
-mise-tools) install_mise_tools ;;
-mons) install_mons ;;
-nerdfonts) install_nerdfonts ;;
-oc) install_oc ;;
-thinkfan) install_thinkfan ;;
-tlp) install_tlp ;;
-ufw) install_ufw ;;
-*) echo "[ERROR] Invalid argument '$arg'. Exiting." && help && exit 1 ;;
+base-cli) print_heading "Installing CLI base packages" && install_base_cli ;;
+base-gui) print_heading "Installing GUI base packages" && install_base_gui ;;
+brave) print_heading "Installing Brave" && install_brave ;;
+docker) print_heading "Installing Docker" && install_docker ;;
+firefox) print_heading "Configuring Firefox" && configure_firefox ;;
+floorp) print_heading "Installing Floorp" && install_floorp ;;
+gtktheme) print_heading "Installing GTK theme" && install_gtktheme ;;
+latex) print_heading "Installing LaTeX (TeX Live)" && install_latex ;;
+librewolf) print_heading "Installing LibreWolf" && install_librewolf ;;
+locales) print_heading "Installing and generating en_GB.UTF-8 locale" && install_locales ;;
+mise) print_heading "Installing Mise" && install_mise ;;
+mise-tools) print_heading "Installing all tools declared in ~/.config/mise/config.toml" && install_mise_tools ;;
+mons) print_heading "Installing Mons" && install_mons ;;
+nerdfonts) print_heading "Installing Nerd Fonts" && install_nerdfonts ;;
+oc) print_heading "Installing oc" && install_oc ;;
+thinkfan) print_heading "Installing Thinkfan" && install_thinkfan ;;
+tlp) print_heading "Installing TLP" && install_tlp ;;
+ufw) print_heading "Installing UFW" && install_ufw ;;
+*)
+  print_error "Invalid argument '$arg'."
+  help >&2
+  exit 1
+  ;;
 esac
